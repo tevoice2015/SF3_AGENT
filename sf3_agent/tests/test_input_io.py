@@ -1,5 +1,5 @@
 # tests/test_input_io.py
-﻿import types
+import types
 
 import pytest
 

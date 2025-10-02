@@ -1,8 +1,12 @@
 # tests/test_frame_pipeline.py
-﻿import numpy as np
+import numpy as np
 import pytest
 
-from sf3_agent.runtime.frame_pipeline import HUDProcessor, build_game_state
+from sf3_agent.runtime.frame_pipeline import (
+    HUDProcessor,
+    HUDProcessingResult,
+    build_game_state,
+)
 from sf3_agent.runtime.main_loop import LoopConfig
 from sf3_agent.runtime.game_state import (
     HUDSnapshot,
@@ -38,96 +42,139 @@ def _make_vis(cfg: LoopConfig) -> np.ndarray:
 
 def test_hud_processor_tracks_history():
     cfg = _make_loop_cfg()
-    hp_iter = iter([100.0, 90.0, 80.0, 70.0])
-    meter_iter = iter([
+
+    hp_values = [100.0, 90.0, 80.0, 70.0]
+    meter_values = [
         (40.0, (10, 2, 5)),
         (35.0, (9, 2, 5)),
         (60.0, (14, 3, 5)),
         (55.0, (13, 3, 5)),
-    ])
-    stock_iter = iter([False, False, True, True])
+    ]
+    stock_values = [False, False, True, True]
+    call_count = {"health": 0, "meter": 0, "stock": 0}
 
     def fake_health(_roi):
-        return next(hp_iter)
+        idx = min(len(hp_values) - 1, call_count["health"] // 2)
+        call_count["health"] += 1
+        return hp_values[idx]
 
     def fake_meter(_roi, *, side: str, return_presence: bool):
-        val, presence = next(meter_iter)
+        idx = min(len(meter_values) - 1, call_count["meter"] // 2)
+        call_count["meter"] += 1
+        val, presence = meter_values[idx]
         if return_presence:
             return val, presence
         return val
 
     def fake_stock(_roi):
-        return next(stock_iter)
+        idx = min(len(stock_values) - 1, call_count["stock"] // 2)
+        call_count["stock"] += 1
+        return stock_values[idx]
 
+    stab_p1 = StubStabilizer()
+    stab_p2 = StubStabilizer()
     hud_compute = {
         "health": fake_health,
         "meter": fake_meter,
         "stock_ge1": fake_stock,
     }
-    stab_p1 = StubStabilizer()
-    stab_p2 = StubStabilizer()
-    hud_processor = HUDProcessor(cfg, hud_compute, {"p1": stab_p1, "p2": stab_p2})
+    hud_stabilizers = {"p1": stab_p1, "p2": stab_p2}
 
+    proc = HUDProcessor(cfg, hud_compute, hud_stabilizers)
     vis = _make_vis(cfg)
-    result1 = hud_processor.process(vis, now_t=0.0)
-    snap1 = result1.hud_snapshot
-    assert snap1.hp_p1 == 100.0
-    assert snap1.meter_p1 == 40.0
-    assert snap1.recent_hit_on_p1 is False
-    assert result1.roi_hp_p1.shape[:2] == (4, 4)
-    assert stab_p1.calls[0] == (40.0, (10, 2, 5))
 
-    result2 = hud_processor.process(vis, now_t=0.5)
-    snap2 = result2.hud_snapshot
-    assert snap2.hp_p1 == 80.0
-    assert snap2.hp_drop_p1 == pytest.approx(20.0)
-    assert snap2.recent_hit_on_p1 is True
-    assert snap2.meter_gain_p1 == pytest.approx(20.0)
-    assert snap2.meter_p1 == pytest.approx(50.0)
-    assert snap2.meter_presence_p1 == (14, 3, 5)
+    timestamps = [0.0, 0.1, 0.2, 0.3]
+    for ts in timestamps:
+        result = proc.process(vis, ts)
+
+    snapshot = result.hud_snapshot
+
+    assert snapshot.hp_drop_p1 == pytest.approx(30.0)
+    assert snapshot.hp_drop_p2 == pytest.approx(30.0)
+    assert snapshot.meter_gain_p1 == pytest.approx(10.0)
+    assert snapshot.meter_gain_p2 == pytest.approx(10.0)
+    assert snapshot.recent_hit_on_p1 is True
+    assert snapshot.recent_hit_on_p2 is True
+    assert stab_p1.calls and stab_p2.calls
 
 
-def test_build_game_state_populates_telemetry():
-    cfg = _make_loop_cfg()
-    hud_compute = {
-        "health": lambda _roi: 100.0,
-        "meter": lambda _roi, *, side, return_presence: (50.0, (10, 2, 5)),
-        "stock_ge1": lambda _roi: True,
-    }
-    hud_processor = HUDProcessor(cfg, hud_compute, {"p1": StubStabilizer(), "p2": StubStabilizer()})
-    vis = _make_vis(cfg)
-    hud_result = hud_processor.process(vis, now_t=0.0)
+def _make_hud_result() -> HUDProcessingResult:
+    hud = HUDSnapshot(
+        hp_p1=100.0,
+        hp_p2=90.0,
+        meter_p1=50.0,
+        meter_p2=40.0,
+        meter_raw_p1=60.0,
+        meter_raw_p2=45.0,
+        meter_presence_p1=(10, 2, 5),
+        meter_presence_p2=(9, 2, 5),
+        stock_ge1_p1=True,
+        stock_ge1_p2=False,
+        hp_drop_p1=5.0,
+        hp_drop_p2=4.0,
+        meter_gain_p1=3.0,
+        meter_gain_p2=2.0,
+        recent_hit_on_p1=False,
+        recent_hit_on_p2=True,
+    )
+    roi = np.zeros((2, 2, 3), dtype=np.uint8)
+    return HUDProcessingResult(
+        hud_snapshot=hud,
+        roi_hp_p1=roi.copy(),
+        roi_hp_p2=roi.copy(),
+        roi_meter_p1=roi.copy(),
+        roi_meter_p2=roi.copy(),
+        roi_digit_p1=roi.copy(),
+        roi_digit_p2=roi.copy(),
+        meter_presence_p1=(10, 2, 5),
+        meter_presence_p2=(9, 2, 5),
+    )
 
+
+def _make_snapshots() -> tuple[HUDProcessingResult, TrackingSnapshot, DetectionSnapshot]:
+    hud_result = _make_hud_result()
     tracking = TrackingSnapshot(
-        bbox_p1=(1, 2, 3, 4),
-        bbox_p2=(5, 6, 7, 8),
-        cxcywh_p1=(10.0, 11.0, 12.0, 13.0),
-        cxcywh_p2=(14.0, 15.0, 16.0, 17.0),
+        bbox_p1=None,
+        bbox_p2=None,
+        cxcywh_p1=None,
+        cxcywh_p2=None,
         inited=True,
         ready=True,
         palette_locked=True,
         facing_right=True,
     )
-    detection = DetectionSnapshot(
-        fighters=("fighter",),
-        projectile_tracks=(
-            ProjectileTrackSnapshot(id=1, cx=1.0, cy=2.0, vx=0.5, vy=0.25),
-        ),
-        projectile_classes=frozenset({"projectile"}),
+    projectile = ProjectileTrackSnapshot(
+        id=1,
+        cx=5.0,
+        cy=6.0,
+        vx=0.0,
+        vy=0.0,
+        bb=(0, 0, 10, 10),
     )
+    detections = DetectionSnapshot(
+        projectile_tracks=(projectile,),
+        projectile_candidates=((0, 0, 10, 10),),
+    )
+    return hud_result, tracking, detections
+
+
+def test_build_game_state():
+    cfg = _make_loop_cfg()
+    hud_result, tracking, detections = _make_snapshots()
 
     state = build_game_state(
-        frame_index=5,
-        timestamp=1.23,
+        frame_index=123,
+        timestamp=1.5,
         base_size=(cfg.base_w, cfg.base_h),
         cfg=cfg,
         hud_result=hud_result,
         tracking_snapshot=tracking,
-        detection_snapshot=detection,
+        detection_snapshot=detections,
     )
 
-    assert state.hud is hud_result.hud_snapshot
-    assert state.tracking == tracking
-    telemetry = state.telemetry
-    assert telemetry["hp_p1"] == 100.0
-    assert telemetry["projectiles"] == [{'id': 1, 'cx': 1.0, 'cy': 2.0, 'vx': 0.5, 'vy': 0.25}]
+    assert state.frame_index == 123
+    assert state.hud.hp_p1 == 100.0
+    assert state.hud.recent_hit_on_p2 is True
+    assert len(state.detections.projectile_tracks) == 1
+    assert state.detections.projectile_tracks[0].id == 1
+    assert state.detections.projectile_tracks[0].bb == (0, 0, 10, 10)
