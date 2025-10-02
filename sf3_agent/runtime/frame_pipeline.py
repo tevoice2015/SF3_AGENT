@@ -62,8 +62,12 @@ class HUDProcessor:
         roi_m1 = vis[y1:y2, x1:x2].copy()
         x1, y1, x2, y2 = cfg.roi_meter_p2
         roi_m2 = vis[y1:y2, x1:x2].copy()
-        meter_p1_raw, pres1 = self.hud_compute["meter"](roi_m1, side="left", return_presence=True)
-        meter_p2_raw, pres2 = self.hud_compute["meter"](roi_m2, side="right", return_presence=True)
+        meter_p1_raw, pres1 = self.hud_compute["meter"](
+            roi_m1, side="left", return_presence=True
+        )
+        meter_p2_raw, pres2 = self.hud_compute["meter"](
+            roi_m2, side="right", return_presence=True
+        )
         meter_p1 = float(self.hud_stabilizers["p1"].update(meter_p1_raw, pres1))
         meter_p2 = float(self.hud_stabilizers["p2"].update(meter_p2_raw, pres2))
         self.mtr_hist_p1.append(meter_p1)

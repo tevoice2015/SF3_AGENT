@@ -22,14 +22,17 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, ctypes.c_void_p)
 
+
 def _get_window_text(hwnd: int) -> str:
     length = user32.GetWindowTextLengthW(hwnd)
     buf = ctypes.create_unicode_buffer(length + 1)
     user32.GetWindowTextW(hwnd, buf, length + 1)
     return buf.value or ""
 
+
 def _is_window_visible(hwnd: int) -> bool:
     return bool(user32.IsWindowVisible(hwnd))
+
 
 def find_window_by_substr(substr: str) -> Optional[int]:
     """Encuentra el primer HWND cuyo título contiene 'substr' (case-insensitive)."""
@@ -49,7 +52,8 @@ def find_window_by_substr(substr: str) -> Optional[int]:
     user32.EnumWindows(enum_proc, 0)
     return handles[0] if handles else None
 
-def get_client_rect_screen(hwnd: int) -> Tuple[int,int,int,int]:
+
+def get_client_rect_screen(hwnd: int) -> Tuple[int, int, int, int]:
     """(L,T,R,B) del rectángulo *cliente* en coords de pantalla (sin bordes)."""
     rect = W.RECT()
     if not user32.GetClientRect(hwnd, ctypes.byref(rect)):
@@ -61,10 +65,14 @@ def get_client_rect_screen(hwnd: int) -> Tuple[int,int,int,int]:
     R, B = L + int(rect.right - rect.left), T + int(rect.bottom - rect.top)
     return L, T, R, B
 
-def rect_to_bb(x1, y1, x2, y2) -> Tuple[int,int,int,int]:
-    x = int(round(x1)); y = int(round(y1))
-    w = int(round(x2 - x1)); h = int(round(y2 - y1))
+
+def rect_to_bb(x1, y1, x2, y2) -> Tuple[int, int, int, int]:
+    x = int(round(x1))
+    y = int(round(y1))
+    w = int(round(x2 - x1))
+    h = int(round(y2 - y1))
     return x, y, max(1, w), max(1, h)
+
 
 # -------------------------------------------------------------
 # Captura de ventana
@@ -73,6 +81,7 @@ class WindowCapture:
     """
     Captura el *cliente* de la ventana (sin marcos). Devuelve BGR np.ndarray y tamaño nativo.
     """
+
     def __init__(self, window_title_substr: str):
         self.window_substr = window_title_substr
         self.hwnd: Optional[int] = find_window_by_substr(window_title_substr)
@@ -91,17 +100,21 @@ class WindowCapture:
             # Fallback: pantalla completa primaria (evita crash)
             mon = self._sct.monitors[1]
             shot = self._sct.grab(mon)
-            frame = np.frombuffer(shot.rgb, dtype=np.uint8).reshape(shot.height, shot.width, 3)
+            frame = np.frombuffer(shot.rgb, dtype=np.uint8).reshape(
+                shot.height, shot.width, 3
+            )
             frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
             return frame_bgr, int(shot.width), int(shot.height)
 
         L, T, R, B = get_client_rect_screen(self.hwnd)
-        w = max(1, R - L); h = max(1, B - T)
+        w = max(1, R - L)
+        h = max(1, B - T)
         monitor = {"left": int(L), "top": int(T), "width": int(w), "height": int(h)}
         shot = self._sct.grab(monitor)
         frame = np.frombuffer(shot.rgb, dtype=np.uint8).reshape(h, w, 3)
         frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         return frame_bgr, int(w), int(h)
+
 
 # -------------------------------------------------------------
 # Detector YOLO (Ultralytics)
@@ -113,9 +126,14 @@ class YOLODetector:
     - conf: confianza mínima
     - device: 'cpu' o 'cuda:0', etc.
     """
-    def __init__(self, model_path: str, conf: float = 0.25, device: Optional[str] = None):
+
+    def __init__(
+        self, model_path: str, conf: float = 0.25, device: Optional[str] = None
+    ):
         try:
-            from ultralytics import YOLO  # import local en runtime para evitar dependencia dura al arrancar
+            from ultralytics import (
+                YOLO,
+            )  # import local en runtime para evitar dependencia dura al arrancar
         except Exception as e:
             raise RuntimeError(f"Ultralytics YOLO no disponible: {e}")
 
@@ -139,7 +157,9 @@ class YOLODetector:
         except Exception:
             names = getattr(self.model, "names", None)
         if isinstance(names, dict):
-            self._class_names: Dict[int, str] = {int(k): str(v) for k, v in names.items()}
+            self._class_names: Dict[int, str] = {
+                int(k): str(v) for k, v in names.items()
+            }
         elif isinstance(names, (list, tuple)):
             self._class_names = {i: str(n) for i, n in enumerate(names)}
         else:
@@ -155,7 +175,7 @@ class YOLODetector:
         (x1, y1, x2, y2, conf, cls_id)
         """
         res = self.model(frame_bgr, verbose=False)[0]
-        out: List[Tuple[float,float,float,float,float,int]] = []
+        out: List[Tuple[float, float, float, float, float, int]] = []
         try:
             boxes = res.boxes
             xyxy = boxes.xyxy.cpu().numpy()
@@ -164,17 +184,19 @@ class YOLODetector:
                 cls_ids = boxes.cls.cpu().numpy().astype(int)
             except Exception:
                 cls_ids = np.zeros((xyxy.shape[0],), dtype=int)
-            for (x1,y1,x2,y2), cf, cid in zip(xyxy, conf, cls_ids):
-                out.append((float(x1), float(y1), float(x2), float(y2), float(cf), int(cid)))
+            for (x1, y1, x2, y2), cf, cid in zip(xyxy, conf, cls_ids):
+                out.append(
+                    (float(x1), float(y1), float(x2), float(y2), float(cf), int(cid))
+                )
         except Exception:
             # Compat con APIs viejas
             try:
                 for i in range(len(res)):
                     b = res[i].boxes
-                    (x1,y1,x2,y2) = map(float, b.xyxy[0].cpu().numpy())
+                    (x1, y1, x2, y2) = map(float, b.xyxy[0].cpu().numpy())
                     cf = float(getattr(b, "conf", [1.0])[0])
                     cid = int(getattr(b, "cls", [0])[0])
-                    out.append((x1,y1,x2,y2,cf,cid))
+                    out.append((x1, y1, x2, y2, cf, cid))
             except Exception as e:
                 raise RuntimeError(f"YOLO: no pude extraer boxes: {e}")
         return out
@@ -186,18 +208,22 @@ class YOLODetector:
         """
         boxes = self._iter_boxes(frame_bgr)
         out: List[Dict[str, Any]] = []
-        for x1,y1,x2,y2,cf,cid in boxes:
+        for x1, y1, x2, y2, cf, cid in boxes:
             bb = rect_to_bb(x1, y1, x2, y2)
             name = self._class_names.get(int(cid), str(int(cid)))
             out.append({"bb": bb, "conf": float(cf), "cls": name, "cls_id": int(cid)})
         out.sort(key=lambda d: d["conf"], reverse=True)
         return out
 
-    def detect(self, frame_bgr: np.ndarray) -> List[Tuple[Tuple[int,int,int,int], float]]:
+    def detect(
+        self, frame_bgr: np.ndarray
+    ) -> List[Tuple[Tuple[int, int, int, int], float]]:
         """
         Compatibilidad con versiones anteriores del loop:
         - Filtra proyectiles por nombre ('projectile') y devuelve **top-2** solo fighters.
         """
         all_dets = self.detect_all(frame_bgr)
-        filtered = [d for d in all_dets if str(d.get("cls","")).lower() != "projectile"]
+        filtered = [
+            d for d in all_dets if str(d.get("cls", "")).lower() != "projectile"
+        ]
         return [(d["bb"], d["conf"]) for d in filtered[:2]]

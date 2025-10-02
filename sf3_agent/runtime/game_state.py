@@ -73,8 +73,16 @@ class ProjectileTrackSnapshot:
             bb_tuple: BBox = (int(bb[0]), int(bb[1]), int(bb[2]), int(bb[3]))
         else:
             bb_tuple = None
-        extra_keys = {k: v for k, v in data.items() if k not in {"id", "bb", "cx", "cy", "vx", "vy", "age", "miss"}}
-        extra_proxy = MappingProxyType({k: _freeze_any(v) for k, v in extra_keys.items()}) if extra_keys else None
+        extra_keys = {
+            k: v
+            for k, v in data.items()
+            if k not in {"id", "bb", "cx", "cy", "vx", "vy", "age", "miss"}
+        }
+        extra_proxy = (
+            MappingProxyType({k: _freeze_any(v) for k, v in extra_keys.items()})
+            if extra_keys
+            else None
+        )
         return cls(
             id=int(data.get("id", -1)),
             cx=float(data.get("cx", 0.0)),
@@ -102,15 +110,27 @@ class DetectionSnapshot:
     fighters: Tuple[Any, ...] = field(default_factory=tuple)
     all_objects: Tuple[Any, ...] = field(default_factory=tuple)
     projectile_candidates: Tuple[Any, ...] = field(default_factory=tuple)
-    projectile_tracks: Tuple[ProjectileTrackSnapshot, ...] = field(default_factory=tuple)
+    projectile_tracks: Tuple[ProjectileTrackSnapshot, ...] = field(
+        default_factory=tuple
+    )
     projectile_classes: frozenset[str] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "fighters", tuple(_freeze_any(v) for v in self.fighters))
-        object.__setattr__(self, "all_objects", tuple(_freeze_any(v) for v in self.all_objects))
-        object.__setattr__(self, "projectile_candidates", tuple(_freeze_any(v) for v in self.projectile_candidates))
+        object.__setattr__(
+            self, "fighters", tuple(_freeze_any(v) for v in self.fighters)
+        )
+        object.__setattr__(
+            self, "all_objects", tuple(_freeze_any(v) for v in self.all_objects)
+        )
+        object.__setattr__(
+            self,
+            "projectile_candidates",
+            tuple(_freeze_any(v) for v in self.projectile_candidates),
+        )
         object.__setattr__(self, "projectile_tracks", tuple(self.projectile_tracks))
-        object.__setattr__(self, "projectile_classes", frozenset(self.projectile_classes))
+        object.__setattr__(
+            self, "projectile_classes", frozenset(self.projectile_classes)
+        )
 
 
 @dataclass(frozen=True)
@@ -177,5 +197,11 @@ class GameState(MappingABC):
     def projectiles_summary(self) -> Tuple[Dict[str, float], ...]:
         return tuple(p.summary() for p in self.detections.projectile_tracks)
 
-__all__ = ['GameState', 'HUDSnapshot', 'TrackingSnapshot', 'DetectionSnapshot', 'ProjectileTrackSnapshot']
 
+__all__ = [
+    "GameState",
+    "HUDSnapshot",
+    "TrackingSnapshot",
+    "DetectionSnapshot",
+    "ProjectileTrackSnapshot",
+]

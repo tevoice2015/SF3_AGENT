@@ -18,6 +18,7 @@ from sf3_agent.runtime.game_state import GameState, HUDSnapshot
 def compute_facing_right(self_cx: float, opp_cx: float) -> bool:
     return float(opp_cx) > float(self_cx)
 
+
 # === Umbral para considerar que hay 1 stock de SA1 disponible (en % de barra) ===
 # Ajusta a tu HUD si es necesario: 40–55 suele ir bien.
 SA1_STOCK_THRESH = 85.0
@@ -34,15 +35,17 @@ class SimpleRyuPolicy:
     - Anti-air: si rival está encima y cerca → DP+HP, respaldo st.HK.
     """
 
-    def __init__(self, io: InputIO, cooldown_ms: int = 90, i_am_p1: Optional[bool] = None):
+    def __init__(
+        self, io: InputIO, cooldown_ms: int = 90, i_am_p1: Optional[bool] = None
+    ):
         self.io = io
         self.last_action_t = 0.0
         self.cooldown_ms = int(cooldown_ms)
 
         # Conocimiento del bando (CLI --iam). Si None, se infiere por votos laterales.
         self.i_am_p1: Optional[bool] = i_am_p1
-        self._side_votes = 0            # >0 => izquierda (≈P1); <0 => derecha (≈P2)
-        self._side_lock_after = 24      # nº de frames necesarios para fijar el voto
+        self._side_votes = 0  # >0 => izquierda (≈P1); <0 => derecha (≈P2)
+        self._side_lock_after = 24  # nº de frames necesarios para fijar el voto
 
         # Cooldowns por categoría (alineado con métricas de v6)
         self._last_used = {k: 0.0 for k in ["super", "throw", "mixup", "AA", "chain"]}
@@ -56,13 +59,17 @@ class SimpleRyuPolicy:
 
         # Diccionario para rechazos (debug)
         if getattr(self.io, "metrics", None) is not None:
-            self.io.metrics.setdefault("by_cat_rej", {k: 0 for k in self._last_used.keys()})
+            self.io.metrics.setdefault(
+                "by_cat_rej", {k: 0 for k in self._last_used.keys()}
+            )
 
     # ---------------- Utilidades internas ----------------
     def _ready(self) -> bool:
         """Verifica si ya pasó el cooldown global entre inputs."""
         jitter = random.uniform(-8.0, 8.0)  # ±8 ms
-        return (time.time() - self.last_action_t) * 1000.0 >= (self.cooldown_ms + jitter)
+        return (time.time() - self.last_action_t) * 1000.0 >= (
+            self.cooldown_ms + jitter
+        )
 
     def _cd_ready(self, cat: str, now_s: float) -> bool:
         return (now_s - self._last_used.get(cat, 0.0)) >= self.cooldowns.get(cat, 0.0)
@@ -71,8 +78,10 @@ class SimpleRyuPolicy:
         self._last_used[cat] = now_s
 
     @staticmethod
-    def dist(me: Tuple[float, float, float, float] | None,
-             opp: Tuple[float, float, float, float] | None) -> float:
+    def dist(
+        me: Tuple[float, float, float, float] | None,
+        opp: Tuple[float, float, float, float] | None,
+    ) -> float:
         if not me or not opp:
             return 1e9
         dx = opp[0] - me[0]
@@ -80,9 +89,11 @@ class SimpleRyuPolicy:
         return math.hypot(dx, dy)
 
     @staticmethod
-    def _choose_throw_back(me: Tuple[float, float, float, float],
-                           opp: Tuple[float, float, float, float],
-                           facing_right: bool) -> bool:
+    def _choose_throw_back(
+        me: Tuple[float, float, float, float],
+        opp: Tuple[float, float, float, float],
+        facing_right: bool,
+    ) -> bool:
         me_x, opp_x = me[0], opp[0]
         if facing_right:
             return opp_x < me_x
@@ -116,16 +127,18 @@ class SimpleRyuPolicy:
         if self.i_am_p1 is not None:
             return self.i_am_p1
         # votar durante los primeros frames hasta fijar
-        self._side_votes += (1 if me_x < opp_x else -1)
+        self._side_votes += 1 if me_x < opp_x else -1
         if abs(self._side_votes) >= self._side_lock_after:
-            self.i_am_p1 = (self._side_votes > 0)
+            self.i_am_p1 = self._side_votes > 0
         # fallback mientras no se fije: asume izquierda=P1 si estoy más a la izq este frame
         return me_x < opp_x
 
-    def _resolve_hud_and_map(self, state: object | None) -> tuple[HUDSnapshot | None, Mapping[str, Any]]:
+    def _resolve_hud_and_map(
+        self, state: object | None
+    ) -> tuple[HUDSnapshot | None, Mapping[str, Any]]:
         if isinstance(state, GameState):
             return state.hud, state.telemetry
-        gs = getattr(self.io, 'game_state', None)
+        gs = getattr(self.io, "game_state", None)
         if isinstance(gs, GameState):
             return gs.hud, gs.telemetry
         if isinstance(state, Mapping):
@@ -140,7 +153,9 @@ class SimpleRyuPolicy:
     ) -> bool:
         if hud is not None:
             return bool(hud.recent_hit_on_p2 if i_am_p1 else hud.recent_hit_on_p1)
-        return bool(telemetry.get('recent_hit_on_p2' if i_am_p1 else 'recent_hit_on_p1', False))
+        return bool(
+            telemetry.get("recent_hit_on_p2" if i_am_p1 else "recent_hit_on_p1", False)
+        )
 
     def _my_meter_percent(
         self,
@@ -151,7 +166,7 @@ class SimpleRyuPolicy:
         if hud is not None:
             value = hud.meter_p1 if i_am_p1 else hud.meter_p2
         else:
-            value = telemetry.get('io_meter_p1' if i_am_p1 else 'io_meter_p2', 0.0)
+            value = telemetry.get("io_meter_p1" if i_am_p1 else "io_meter_p2", 0.0)
         try:
             return float(value)
         except (TypeError, ValueError):
@@ -164,10 +179,10 @@ class SimpleRyuPolicy:
         telemetry: Mapping[str, Any],
     ) -> bool:
         if hud is not None:
-            if (hud.stock_ge1_p1 if i_am_p1 else hud.stock_ge1_p2):
+            if hud.stock_ge1_p1 if i_am_p1 else hud.stock_ge1_p2:
                 return True
             return self._my_meter_percent(i_am_p1, hud, telemetry) >= SA1_STOCK_THRESH
-        flag = telemetry.get('sa_stock_ge1_p1' if i_am_p1 else 'sa_stock_ge1_p2', None)
+        flag = telemetry.get("sa_stock_ge1_p1" if i_am_p1 else "sa_stock_ge1_p2", None)
         if flag is True:
             return True
         return self._my_meter_percent(i_am_p1, hud, telemetry) >= SA1_STOCK_THRESH
@@ -227,7 +242,7 @@ class SimpleRyuPolicy:
                     btn=btn,
                     depth=depth,
                     confirm_action=confirm,
-                    confirm_delay_ms=confirm_delay
+                    confirm_delay_ms=confirm_delay,
                 )
                 self._inc("chain")
                 self._cd_stamp("chain", now_s)
@@ -239,12 +254,19 @@ class SimpleRyuPolicy:
         # ---------- Lejos ----------
         if d >= FAR and self._ready():
             r = random.random()
-            if r < 0.15 and self._cd_ready("super", now_s) and self._have_sa1(i_am_p1, hud, telemetry):
+            if (
+                r < 0.15
+                and self._cd_ready("super", now_s)
+                and self._have_sa1(i_am_p1, hud, telemetry)
+            ):
                 # SA1 “raw” muy ocasional (para castigar fireball/whiff grande)
                 self.io.play_action(resolve_action_sequence("RYU_SA1_P", facing_right))
-                self._inc("super"); self._cd_stamp("super", now_s)
+                self._inc("super")
+                self._cd_stamp("super", now_s)
             elif r < 0.70:
-                self.io.play_action(resolve_action_sequence("QCF_MP", facing_right))  # hadouken medio
+                self.io.play_action(
+                    resolve_action_sequence("QCF_MP", facing_right)
+                )  # hadouken medio
             else:
                 self.io.play_action(resolve_action_sequence("WALK_FWD", facing_right))
             self._mark_action()
@@ -259,7 +281,8 @@ class SimpleRyuPolicy:
                     self.io.play_action(resolve_action_sequence("CR_MK", facing_right))
                     time.sleep(0.040)
                     self.io.play_action(resolve_action_sequence("QCF_MP", facing_right))
-                    self._inc("chain"); self._cd_stamp("chain", now_s)
+                    self._inc("chain")
+                    self._cd_stamp("chain", now_s)
                 else:
                     self._rej("super")
             elif r < 0.60:
@@ -289,7 +312,8 @@ class SimpleRyuPolicy:
             # Light confirm: cr.LK, cr.LK xx SA1
             if d < 75 and random.random() < 0.45 and self._cd_ready("super", now_s):
                 self.io.do_chain_crlk_crlk_sa1(facing_right)
-                self._inc("chain"); self._inc("super")
+                self._inc("chain")
+                self._inc("super")
                 self._cd_stamp("super", now_s)
                 self._mark_action()
                 return
@@ -312,8 +336,10 @@ class SimpleRyuPolicy:
             self._mark_action()
             return
 
+
 class NullPolicy:
     """Policy que no hace nada; deja el control al tester por CLI."""
+
     def __init__(self, io, cooldown_ms=90, i_am_p1=True):
         self.io = io
         self.cooldown_ms = cooldown_ms
@@ -323,8 +349,11 @@ class NullPolicy:
         # No-op total
         return
 
+
 # -------- Factory --------
-def get_policy(name: str, io: InputIO, cooldown_ms: int = 90, i_am_p1: Optional[bool] = None):
+def get_policy(
+    name: str, io: InputIO, cooldown_ms: int = 90, i_am_p1: Optional[bool] = None
+):
     """
     name: "scripted" | "scripted_baseline"
     i_am_p1: si se pasa desde CLI (--iam == 'P1' -> True), se usa directamente.

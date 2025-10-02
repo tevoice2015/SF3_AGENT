@@ -16,16 +16,22 @@ except Exception:  # pragma: no cover
     GameState = None
 
 
-
 _ALLOWED_WINDOW_KEYWORDS = [
-    'finalburn', 'fbneo', 'fightcade', 'mame', 'retroarch',
-    'sf3 debug', 'sf3_debug', 'sf3-agent debug'
+    "finalburn",
+    "fbneo",
+    "fightcade",
+    "mame",
+    "retroarch",
+    "sf3 debug",
+    "sf3_debug",
+    "sf3-agent debug",
 ]
 
 # ============================================================
 # Config
 # ============================================================
 DEFAULT_INTERSTEP_MS = 20
+
 
 # ============================================================
 # Frame clock (~60 Hz) para alinear transiciones atÃ³micas
@@ -50,8 +56,11 @@ class FrameClock:
             else:
                 self._t = time.perf_counter()
 
-def _sleep_ms(ms:int):
-    if ms>0: time.sleep(ms/1000.0)
+
+def _sleep_ms(ms: int):
+    if ms > 0:
+        time.sleep(ms / 1000.0)
+
 
 # ============================================================
 # Clase principal (pydirectinput Ãºnico)
@@ -64,15 +73,15 @@ class InputIO:
         self._window.refresh()
         return self._window.is_active()
 
-
-
-    def set_atomic_default(self, enabled: bool, overlap_frames: int = 1, inter_step_frames: int = 0):
+    def set_atomic_default(
+        self, enabled: bool, overlap_frames: int = 1, inter_step_frames: int = 0
+    ):
         self.atomic_default = bool(enabled)
         self.atomic_default_overlap = max(0, int(overlap_frames))
         self.atomic_default_gap = max(0, int(inter_step_frames))
 
-    def __init__(self, default_inter_step_ms:int=DEFAULT_INTERSTEP_MS):
-        self.default_inter_step_ms = max(0,int(default_inter_step_ms))
+    def __init__(self, default_inter_step_ms: int = DEFAULT_INTERSTEP_MS):
+        self.default_inter_step_ms = max(0, int(default_inter_step_ms))
 
         self._window = WindowTarget(_ALLOWED_WINDOW_KEYWORDS)
         self._backend = KeyBackend()
@@ -104,16 +113,22 @@ class InputIO:
         self._backend.release(name)
 
     # ----------------- API pública -----------------
-    def press_combo(self, keys: Iterable[str], hold_ms: int = 70, inter_step_ms: int | None = None):
+    def press_combo(
+        self, keys: Iterable[str], hold_ms: int = 70, inter_step_ms: int | None = None
+    ):
         keys = list(dict.fromkeys(keys))
         for k in keys:
             self._press_one(k)
         _sleep_ms(hold_ms)
         for k in reversed(keys):
             self._release_one(k)
-        _sleep_ms(self.default_inter_step_ms if inter_step_ms is None else inter_step_ms)
+        _sleep_ms(
+            self.default_inter_step_ms if inter_step_ms is None else inter_step_ms
+        )
 
-    def press_sequence(self, seq: Sequence[Tuple[Iterable[str], int]], inter_step_ms: int | None = None):
+    def press_sequence(
+        self, seq: Sequence[Tuple[Iterable[str], int]], inter_step_ms: int | None = None
+    ):
         if not self._is_target_active():
             return
         if inter_step_ms is None:
@@ -135,7 +150,7 @@ class InputIO:
         inter_step_frames: int = 0,
         *,
         first_guard_frames: int = 1,
-        align_before: bool = True
+        align_before: bool = True,
     ):
         if not self._is_target_active():
             return
@@ -144,7 +159,7 @@ class InputIO:
             return
 
         clk = self.frame_clock
-        ms_per_frame = (clk.ms_per_frame if clk else 16.6667)
+        ms_per_frame = clk.ms_per_frame if clk else 16.6667
 
         if align_before and clk:
             clk.wait(1)
@@ -153,7 +168,11 @@ class InputIO:
 
         for i, (keys, dur_ms) in enumerate(steps):
             cur = set(list(dict.fromkeys(keys)))
-            nxt = set(list(dict.fromkeys(steps[i + 1][0]))) if i + 1 < len(steps) else set()
+            nxt = (
+                set(list(dict.fromkeys(steps[i + 1][0])))
+                if i + 1 < len(steps)
+                else set()
+            )
 
             for k in cur - down:
                 self._press_one(k)
@@ -171,25 +190,33 @@ class InputIO:
                     ovl = max(0, frames_total - guard)
 
             if guard:
-                if clk: clk.wait(guard)
-                else:   time.sleep(guard * ms_per_frame / 1000.0)
+                if clk:
+                    clk.wait(guard)
+                else:
+                    time.sleep(guard * ms_per_frame / 1000.0)
             if hold:
-                if clk: clk.wait(hold)
-                else:   time.sleep(hold * ms_per_frame / 1000.0)
+                if clk:
+                    clk.wait(hold)
+                else:
+                    time.sleep(hold * ms_per_frame / 1000.0)
 
             if i + 1 < len(steps):
-                for k in (nxt - down):
+                for k in nxt - down:
                     self._press_one(k)
                     down.add(k)
                 if ovl:
-                    if clk: clk.wait(ovl)
-                    else:   time.sleep(ovl * ms_per_frame / 1000.0)
+                    if clk:
+                        clk.wait(ovl)
+                    else:
+                        time.sleep(ovl * ms_per_frame / 1000.0)
                 for k in sorted(down - nxt, reverse=True):
                     self._release_one(k)
                     down.remove(k)
                 if inter_step_frames:
-                    if clk: clk.wait(inter_step_frames)
-                    else:   time.sleep(inter_step_frames * ms_per_frame / 1000.0)
+                    if clk:
+                        clk.wait(inter_step_frames)
+                    else:
+                        time.sleep(inter_step_frames * ms_per_frame / 1000.0)
 
         for k in sorted(list(down), reverse=True):
             self._release_one(k)
@@ -216,8 +243,12 @@ class InputIO:
                     overlap_frames = int(getattr(self, "atomic_default_overlap", 1))
                 if inter_step_frames is None:
                     inter_step_frames = int(getattr(self, "atomic_default_gap", 0))
-        overlap_frames = int(max(0, overlap_frames if overlap_frames is not None else 0))
-        inter_step_frames = int(max(0, inter_step_frames if inter_step_frames is not None else 0))
+        overlap_frames = int(
+            max(0, overlap_frames if overlap_frames is not None else 0)
+        )
+        inter_step_frames = int(
+            max(0, inter_step_frames if inter_step_frames is not None else 0)
+        )
         clamp_ms_min = None if clamp_ms_min is None else int(max(0, clamp_ms_min))
 
         if clamp_ms_min is not None and steps:
@@ -249,26 +280,39 @@ class InputIO:
 
     # --------- Helpers de direcciones / mapeos ------------
     def _dir_key(self, token: str, facing_right: bool) -> str:
-        if token == "U": return "up"
-        if token == "D": return "down"
-        if token == "F": return "right" if facing_right else "left"
-        if token == "B": return "left" if facing_right else "right"
+        if token == "U":
+            return "up"
+        if token == "D":
+            return "down"
+        if token == "F":
+            return "right" if facing_right else "left"
+        if token == "B":
+            return "left" if facing_right else "right"
         raise ValueError(f"DirecciÃ³n desconocida: {token}")
 
     def _dir_keys(self, token: str, facing_right: bool) -> list[str]:
-        if token == "N": return []
-        if token == "U": return ["up"]
-        if token == "D": return ["down"]
+        if token == "N":
+            return []
+        if token == "U":
+            return ["up"]
+        if token == "D":
+            return ["down"]
         if facing_right:
             F, B = "right", "left"
         else:
             F, B = "left", "right"
-        if token == "F": return [F]
-        if token == "B": return [B]
-        if token == "UF": return ["up", F]
-        if token == "UB": return ["up", B]
-        if token == "DF": return ["down", F]
-        if token == "DB": return ["down", B]
+        if token == "F":
+            return [F]
+        if token == "B":
+            return [B]
+        if token == "UF":
+            return ["up", F]
+        if token == "UB":
+            return ["up", B]
+        if token == "DF":
+            return ["down", F]
+        if token == "DB":
+            return ["down", B]
         raise ValueError(f"DirecciÃ³n desconocida: {token}")
 
     # --------- Helpers bÃ¡sicos usados por policies ------------
@@ -286,7 +330,13 @@ class InputIO:
     def do_dash_back(self, facing_right: bool):
         self.play_action(resolve_action_sequence("DASH_BACK", facing_right))
 
-    def do_throw(self, facing_right: bool, back: bool = False, neutral: bool = False, hold_ms: Optional[int] = None):
+    def do_throw(
+        self,
+        facing_right: bool,
+        back: bool = False,
+        neutral: bool = False,
+        hold_ms: Optional[int] = None,
+    ):
         if hold_ms is None:
             key = "THROW_NEUT" if neutral else ("THROW_BACK" if back else "THROW_FWD")
             try:
@@ -298,7 +348,9 @@ class InputIO:
             self.press_combo(["a", "z"], hold_ms=hold_ms or 60, inter_step_ms=0)
         else:
             dir_key = self._dir_key("B" if back else "F", facing_right)
-            self.press_combo([dir_key, "a", "z"], hold_ms=hold_ms or 60, inter_step_ms=0)
+            self.press_combo(
+                [dir_key, "a", "z"], hold_ms=hold_ms or 60, inter_step_ms=0
+            )
 
     def do_parry_high(self, facing_right: bool, tap_ms: int = 40):
         try:
@@ -350,13 +402,21 @@ class InputIO:
         else:
             raise KeyError(f"No alias de jump-in para {btn=} {depth=}.")
 
-    def do_jump_in_confirm(self, facing_right: bool, btn: str = "HK", depth: str = "DEEP",
-                           confirm_action: str = "CHAIN_CR_MK_XX_HADOUKEN",
-                           airtime_ms: Optional[int] = None, confirm_delay_ms: int = 30):
+    def do_jump_in_confirm(
+        self,
+        facing_right: bool,
+        btn: str = "HK",
+        depth: str = "DEEP",
+        confirm_action: str = "CHAIN_CR_MK_XX_HADOUKEN",
+        airtime_ms: Optional[int] = None,
+        confirm_delay_ms: int = 30,
+    ):
         self.do_jump_in(facing_right, btn=btn, depth=depth)
         if airtime_ms is None:
             base = 380 if btn.upper() == "HK" else 350
-            adj = {"DEEP": +20, "DEEP_PLUS": +40, "MID": -10, "SHALLOW": -30}.get(depth.upper(), 0)
+            adj = {"DEEP": +20, "DEEP_PLUS": +40, "MID": -10, "SHALLOW": -30}.get(
+                depth.upper(), 0
+            )
             airtime_ms = max(260, base + adj)
         _sleep_ms(airtime_ms)
         _sleep_ms(confirm_delay_ms)
@@ -376,7 +436,9 @@ class InputIO:
             self.do_dash_fwd(facing_right)
             self.do_uoh()
 
-    def do_mixup_dash_block(self, facing_right: bool, low: bool = True, hold_ms: int = 120):
+    def do_mixup_dash_block(
+        self, facing_right: bool, low: bool = True, hold_ms: int = 120
+    ):
         if low:
             for key in ("MIXUP_DASH_BLOCKLOW", "MIXUP_DASH_BLOCK"):
                 try:
@@ -423,7 +485,6 @@ class InputIO:
     def do_chain_crlk_crlk_sa1(self, facing_right: bool):
         self.play_action(resolve_action_sequence("CHAIN_CR_LK_LK_XX_SA1", facing_right))
 
-
     # --------- Confirmación no bloqueante ------------
     def confirm_tick(self, i_am_p1: bool, settle_ms: int = 20) -> bool:
         """Non-blocking confirm that uses the current GameState snapshot."""
@@ -432,7 +493,9 @@ class InputIO:
         hud = getattr(gs, "hud", None) if gs is not None else None
         if hud is not None:
             try:
-                hud_recent = bool(hud.recent_hit_on_p2 if i_am_p1 else hud.recent_hit_on_p1)
+                hud_recent = bool(
+                    hud.recent_hit_on_p2 if i_am_p1 else hud.recent_hit_on_p1
+                )
             except Exception:
                 hud_recent = None
         if hud_recent is None and gs is not None:
@@ -463,13 +526,17 @@ class InputIO:
     def metrics_super_attempt(self, name: str = "SA1"):
         m = getattr(self, "metrics", None)
         if isinstance(m, dict):
-            d = m.setdefault("super_stats", {}).setdefault(name, {"attempts": 0, "hits": 0})
+            d = m.setdefault("super_stats", {}).setdefault(
+                name, {"attempts": 0, "hits": 0}
+            )
             d["attempts"] += 1
 
     def metrics_super_hit(self, name: str = "SA1"):
         m = getattr(self, "metrics", None)
         if isinstance(m, dict):
-            d = m.setdefault("super_stats", {}).setdefault(name, {"attempts": 0, "hits": 0})
+            d = m.setdefault("super_stats", {}).setdefault(
+                name, {"attempts": 0, "hits": 0}
+            )
             d["hits"] += 1
 
     def _super_stats(self):

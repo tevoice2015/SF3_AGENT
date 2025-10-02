@@ -4,11 +4,12 @@ from sf3_agent.policy.base import BasePolicy
 import os
 from sf3_agent.policy.catalog import get_actions
 from sf3_agent.runtime.game_state import GameState, HUDSnapshot
-import sf3_agent.policy.catalog.ryu   # registra Ryu
-import sf3_agent.policy.catalog.ken   # registra Ken
+import sf3_agent.policy.catalog.ryu  # registra Ryu
+import sf3_agent.policy.catalog.ken  # registra Ken
 import sf3_agent.policy.catalog.chun  # registra Chun
 
 BBoxLike = Optional[Tuple[float, float, float, float]]  # (cx, cy, w, h)
+
 
 class SimpleFighterPolicy(BasePolicy):
     """
@@ -16,6 +17,7 @@ class SimpleFighterPolicy(BasePolicy):
     Heurísticas separadas para facilitar reuso:
       - _neutral(), _anti_air(), _confirm(), _fireball_game()
     """
+
     def __init__(self, io, i_am_p1: bool = True, cooldown_ms: int = 90):
         super().__init__(io, i_am_p1=i_am_p1)
         self.cooldown_ms = int(cooldown_ms)
@@ -26,6 +28,7 @@ class SimpleFighterPolicy(BasePolicy):
 
     def _cooldown_ok(self) -> bool:
         import time
+
         t = time.time() * 1000.0
         if (t - self._last_ts) >= self.cooldown_ms:
             self._last_ts = t
@@ -33,18 +36,19 @@ class SimpleFighterPolicy(BasePolicy):
         return False
 
     def _distance(self, me: BBoxLike, opp: BBoxLike) -> float:
-        if not me or not opp: return 9999.0
-        (mx,my,_,_), (ox,oy,_,_) = me, opp
+        if not me or not opp:
+            return 9999.0
+        (mx, my, _, _), (ox, oy, _, _) = me, opp
         return abs(mx - ox)
 
     def _neutral(self, me: BBoxLike, opp: BBoxLike) -> None:
         d = self._distance(me, opp)
         if d > 85:
-            self.act.get('hadouken_p', lambda io: None)(self.io)
+            self.act.get("hadouken_p", lambda io: None)(self.io)
         elif d > 55:
-            self.act.get('walk_fwd', lambda io: None)(self.io)
+            self.act.get("walk_fwd", lambda io: None)(self.io)
         else:
-            self.act.get('jab', lambda io: None)(self.io)
+            self.act.get("jab", lambda io: None)(self.io)
 
     def _anti_air(self, me: BBoxLike, opp: BBoxLike) -> bool:
         if not me or not opp:
@@ -52,14 +56,16 @@ class SimpleFighterPolicy(BasePolicy):
         _, my, _, _ = me
         _, oy, _, _ = opp
         if (my - oy) > 28:
-            self.act.get('shoryuken_p', lambda io: None)(self.io)
+            self.act.get("shoryuken_p", lambda io: None)(self.io)
             return True
         return False
 
-    def _resolve_state_sources(self, state: Optional[object]) -> Tuple[Optional[HUDSnapshot], Mapping[str, Any]]:
+    def _resolve_state_sources(
+        self, state: Optional[object]
+    ) -> Tuple[Optional[HUDSnapshot], Mapping[str, Any]]:
         if isinstance(state, GameState):
             return state.hud, state.telemetry
-        gs = getattr(self.io, 'game_state', None)
+        gs = getattr(self.io, "game_state", None)
         if isinstance(gs, GameState):
             return gs.hud, gs.telemetry
         if isinstance(state, Mapping):
@@ -76,9 +82,11 @@ class SimpleFighterPolicy(BasePolicy):
         if hud is not None:
             hit = hud.recent_hit_on_p2 if self.i_am_p1 else hud.recent_hit_on_p1
         else:
-            hit = telemetry.get('recent_hit_on_p2' if self.i_am_p1 else 'recent_hit_on_p1', False)
+            hit = telemetry.get(
+                "recent_hit_on_p2" if self.i_am_p1 else "recent_hit_on_p1", False
+            )
         if bool(hit):
-            self.act.get('super_art1', lambda io: None)(self.io)
+            self.act.get("super_art1", lambda io: None)(self.io)
             return True
         return False
 
@@ -92,13 +100,15 @@ class SimpleFighterPolicy(BasePolicy):
         if hud is not None:
             meter_pct = hud.meter_p1 if self.i_am_p1 else hud.meter_p2
         else:
-            meter_pct = telemetry.get('io_meter_p1' if self.i_am_p1 else 'io_meter_p2', 0.0)
+            meter_pct = telemetry.get(
+                "io_meter_p1" if self.i_am_p1 else "io_meter_p2", 0.0
+            )
         try:
             meter_pct = float(meter_pct)
         except (TypeError, ValueError):
             meter_pct = 0.0
         if meter_pct > 40.0:
-            self.act.get('hadouken_p', lambda io: None)(self.io)
+            self.act.get("hadouken_p", lambda io: None)(self.io)
             return True
         return False
 

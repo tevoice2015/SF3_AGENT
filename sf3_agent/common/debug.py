@@ -23,12 +23,14 @@ from __future__ import annotations
 import os, sys, time, json
 from typing import Any, Dict, Optional
 
+
 # ---------- helpers de entorno ----------
 def _b(name: str, default: bool) -> bool:
     v = os.environ.get(name)
     if v is None:
         return default
-    return str(v).strip().lower() in ("1","true","yes","on")
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
 
 def _i(name: str, default: int) -> int:
     try:
@@ -36,17 +38,20 @@ def _i(name: str, default: int) -> int:
     except Exception:
         return default
 
+
 def _split(name: str) -> Optional[set]:
     raw = os.environ.get(name, "").strip()
     if not raw:
         return None
     return {s.strip().lower() for s in raw.split(",") if s.strip()}
 
+
 # ---------- color opcional ----------
 def _color(code: int, s: str) -> str:
     if not sys.stdout.isatty():
         return s
     return f"\033[{code}m{s}\033[0m"
+
 
 # ---------- núcleo ----------
 class _Cat:
@@ -79,18 +84,19 @@ class _Cat:
         if self.p.verbose:
             self.log(*args, **kw)
 
+
 class Debug:
     def __init__(self):
         # flags
-        self.enabled  = _b("SF3_DEBUG", True)
-        self.verbose  = _b("SF3_DEBUG_VERBOSE", False)
-        self.force    = _b("SF3_DEBUG_FORCE", False)
+        self.enabled = _b("SF3_DEBUG", True)
+        self.verbose = _b("SF3_DEBUG_VERBOSE", False)
+        self.force = _b("SF3_DEBUG_FORCE", False)
         self.rate_def = _i("SF3_DEBUG_RATE", 15)
-        self.ts       = _b("SF3_DEBUG_TS", False)
-        self.allow    = _split("SF3_DEBUG_CATS")  # si set, filtra por allowlist
-        self.hide     = _split("SF3_DEBUG_HIDE")
+        self.ts = _b("SF3_DEBUG_TS", False)
+        self.allow = _split("SF3_DEBUG_CATS")  # si set, filtra por allowlist
+        self.hide = _split("SF3_DEBUG_HIDE")
 
-        self._cats: Dict[str,_Cat] = {}
+        self._cats: Dict[str, _Cat] = {}
         self.frame_index: int = 0  # puede actualizarse desde el loop
 
     # compat rápida con prints sueltos
@@ -140,10 +146,10 @@ class Debug:
                 tag = f"{level}:{cat}"
             else:
                 tag = level
-            if level in ("ERR","WARN"):
-                tag = _color(31 if level=="ERR" else 33, tag)
+            if level in ("ERR", "WARN"):
+                tag = _color(31 if level == "ERR" else 33, tag)
             else:
-                tag = _color(36 if level=="DBG" else 37, tag)
+                tag = _color(36 if level == "DBG" else 37, tag)
 
             # soporte dicts bonitos
             parts = []
@@ -163,8 +169,10 @@ class Debug:
             # jamás romper la ejecución por un print
             pass
 
+
 # instancia global
 dbg = Debug()
+
 
 # alias legacy
 def DBG(*args, **kw):

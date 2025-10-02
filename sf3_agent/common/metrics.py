@@ -8,11 +8,13 @@ import shutil
 import random
 from typing import Optional, Iterable, Dict, Any, List
 
+
 def _bool_env(name: str, default: bool) -> bool:
     v = os.environ.get(name)
     if v is None:
         return default
     return v.strip() in ("1", "true", "yes", "on", "True", "TRUE")
+
 
 def _int_env(name: str, default: int) -> int:
     try:
@@ -20,17 +22,20 @@ def _int_env(name: str, default: int) -> int:
     except Exception:
         return default
 
+
 def _float_env(name: str, default: float) -> float:
     try:
         return float(os.environ.get(name, str(default)).strip())
     except Exception:
         return default
 
+
 def _split_env(name: str) -> Optional[List[str]]:
     v = os.environ.get(name, "").strip()
     if not v:
         return None
     return [s.strip() for s in v.split(",") if s.strip()]
+
 
 class MetricsManager:
     """
@@ -48,6 +53,7 @@ class MetricsManager:
       SF3_METRICS_EXCLUDE_KEYS  []            lista coma-separada de claves a excluir
       SF3_METRICS_KEEP          [3]           cantidad de archivos rotados a conservar
     """
+
     def __init__(self, app: str = "sf3", run_id: Optional[str] = None):
         ts = time.strftime("%Y%m%d-%H%M%S")
         self.app = app
@@ -79,9 +85,9 @@ class MetricsManager:
 
         # --- defaults ajustados por pedido ---
         self.max_bytes = _int_env("SF3_METRICS_MAX_BYTES", 5 * 1024 * 1024)  # 5 MB
-        self.max_lines = _int_env("SF3_METRICS_MAX_LINES", 0)                # 0 = off (usa bytes)
-        self.compress  = _bool_env("SF3_METRICS_COMPRESS", True)             # comprimir rotados
-        self.keep      = _int_env("SF3_METRICS_KEEP", 3)                     # conservar 3 rotaciones
+        self.max_lines = _int_env("SF3_METRICS_MAX_LINES", 0)  # 0 = off (usa bytes)
+        self.compress = _bool_env("SF3_METRICS_COMPRESS", True)  # comprimir rotados
+        self.keep = _int_env("SF3_METRICS_KEEP", 3)  # conservar 3 rotaciones
 
         self.log_every_n = _int_env("SF3_METRICS_LOG_EVERY_N", 15)
         self.sample_prob = _float_env("SF3_METRICS_SAMPLE_PROB", 1.0)
@@ -99,7 +105,7 @@ class MetricsManager:
         self._counters = {
             "id_relabels": 0,
             "false_relabel_suspects": 0,
-            }
+        }
 
     def _should_keep_key(self, k: str) -> bool:
         if self.include_keys:
@@ -145,7 +151,9 @@ class MetricsManager:
         if self.compress:
             gz_path = rot_path + ".gz"
             try:
-                with open(rot_path, "rb") as fin, gzip.open(gz_path, "wb", compresslevel=6) as fout:
+                with open(rot_path, "rb") as fin, gzip.open(
+                    gz_path, "wb", compresslevel=6
+                ) as fout:
                     shutil.copyfileobj(fin, fout)
                 os.remove(rot_path)
                 rot_path = gz_path
@@ -156,10 +164,10 @@ class MetricsManager:
         try:
             files = sorted(
                 [p for p in os.listdir(self.run_dir) if p.startswith(base + ".")],
-                key=lambda s: os.path.getmtime(os.path.join(self.run_dir, s))
+                key=lambda s: os.path.getmtime(os.path.join(self.run_dir, s)),
             )
             if self.keep > 0 and len(files) > self.keep:
-                for old in files[:-self.keep]:
+                for old in files[: -self.keep]:
                     try:
                         os.remove(os.path.join(self.run_dir, old))
                     except Exception:
@@ -227,10 +235,13 @@ def log_event(self, name: str, **kv):
             t_ms = kv.get("t_ms")
             if t_ms is None:
                 import time as _t
+
                 t_ms = _t.time() * 1000.0
             self._last_relabel_ms = float(t_ms)
         elif name in ("id.relabel.false", "id.swap_false_positive"):
-            self._counters["false_relabel_suspects"] = self._counters.get("false_relabel_suspects", 0) + 1
+            self._counters["false_relabel_suspects"] = (
+                self._counters.get("false_relabel_suspects", 0) + 1
+            )
 
         payload = dict(kv or {})
         payload["ts"] = time.time()
@@ -243,8 +254,10 @@ def log_event(self, name: str, **kv):
     except Exception:
         pass
 
+
 def get_counter(self, key: str) -> int:
     return int(self._counters.get(key, 0))
+
 
 def time_since_last_relabel_ms(self, now_ms: float = None):
     if self._last_relabel_ms is None:

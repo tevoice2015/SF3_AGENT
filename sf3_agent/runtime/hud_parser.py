@@ -11,26 +11,32 @@ BASE_W, BASE_H = 384, 224
 
 # --------- BARRAS DE VIDA (HUD a 384x224) ----------
 # (movido desde el main)  :contentReference[oaicite:1]{index=1}
-ROI_HP_P1: Tuple[int,int,int,int] = (8, 17, 168, 22)
-ROI_HP_P2: Tuple[int,int,int,int] = (216, 17, 376, 22)
+ROI_HP_P1: Tuple[int, int, int, int] = (8, 17, 168, 22)
+ROI_HP_P2: Tuple[int, int, int, int] = (216, 17, 376, 22)
 
 # HSV del â€œfillâ€ de vida (verdeâ†’amarilloâ†’naranja)  :contentReference[oaicite:2]{index=2}
 HSV_HEALTH_RANGES = (
-    (np.array((50, 110, 120), np.uint8), np.array((85, 255, 255), np.uint8)),   # verde
-    (np.array((20, 120, 140), np.uint8), np.array((35, 255, 255), np.uint8)),   # amarillo
-    (np.array(( 8, 120, 120), np.uint8), np.array((20, 255, 255), np.uint8)),   # naranja/rojo
+    (np.array((50, 110, 120), np.uint8), np.array((85, 255, 255), np.uint8)),  # verde
+    (
+        np.array((20, 120, 140), np.uint8),
+        np.array((35, 255, 255), np.uint8),
+    ),  # amarillo
+    (
+        np.array((8, 120, 120), np.uint8),
+        np.array((20, 255, 255), np.uint8),
+    ),  # naranja/rojo
 )
 THRESH_FRACTION = 0.28
 MIN_COLS = 4
 
 # --------- BARRAS DE METER (HUD a 384x224) ----------
 # (movido desde el main)  :contentReference[oaicite:3]{index=3}
-ROI_METER_P1: Tuple[int,int,int,int] = (47, 212, 160, 215)   # IZQâ†’DER
-ROI_METER_P2: Tuple[int,int,int,int] = (223, 212, 335, 215)  # DERâ†’IZQ
+ROI_METER_P1: Tuple[int, int, int, int] = (47, 212, 160, 215)  # IZQâ†’DER
+ROI_METER_P2: Tuple[int, int, int, int] = (223, 212, 335, 215)  # DERâ†’IZQ
 
 # ROIs del dÃ­gito (stocks SA)  :contentReference[oaicite:4]{index=4}
-ROI_METER_DIGIT_P1: Tuple[int,int,int,int] = (22, 202, 32, 215)
-ROI_METER_DIGIT_P2: Tuple[int,int,int,int] = (350, 202, 361, 215)
+ROI_METER_DIGIT_P1: Tuple[int, int, int, int] = (22, 202, 32, 215)
+ROI_METER_DIGIT_P2: Tuple[int, int, int, int] = (350, 202, 361, 215)
 
 # HSV del azul/cian del meter  :contentReference[oaicite:5]{index=5}
 HSV_METER_RANGES = (
@@ -39,10 +45,12 @@ HSV_METER_RANGES = (
 THRESH_METER_FRACTION = 0.15
 METER_GAP_TOL = 4
 
+
 # ---------- Helpers ----------
-def _roi(img: np.ndarray, xyxy: Tuple[int,int,int,int]) -> np.ndarray:
-    x1,y1,x2,y2 = xyxy
+def _roi(img: np.ndarray, xyxy: Tuple[int, int, int, int]) -> np.ndarray:
+    x1, y1, x2, y2 = xyxy
     return img[y1:y2, x1:x2]
+
 
 def _mask_hsv_any(hsv: np.ndarray, ranges) -> np.ndarray:
     m = None
@@ -51,6 +59,7 @@ def _mask_hsv_any(hsv: np.ndarray, ranges) -> np.ndarray:
         m = mi if m is None else cv2.bitwise_or(m, mi)
     return m if m is not None else np.zeros(hsv.shape[:2], np.uint8)
 
+
 def _column_fill_fraction(mask: np.ndarray) -> float:
     if mask.size == 0:
         return 0.0
@@ -58,6 +67,7 @@ def _column_fill_fraction(mask: np.ndarray) -> float:
     h = mask.shape[0]
     cols_full = (col_hits >= int(THRESH_FRACTION * max(1, h))).sum()
     return 100.0 * cols_full / max(1, mask.shape[1])
+
 
 # ---------- Vida ----------
 def compute_health_from_roi(roi_bgr: np.ndarray) -> float:
@@ -71,6 +81,7 @@ def compute_health_from_roi(roi_bgr: np.ndarray) -> float:
     pct = _column_fill_fraction(mask)
     # PequeÃ±a limpieza: si queda ruido, recorta negativos y >100
     return max(0.0, min(100.0, float(pct)))
+
 
 # ---------- Meter ----------
 def _meter_lr_percent(roi_bgr: np.ndarray, left_to_right: bool) -> float:
@@ -89,7 +100,11 @@ def _meter_lr_percent(roi_bgr: np.ndarray, left_to_right: bool) -> float:
 
 
 # Rango de amarillos del trazo (HSV). Laxo para distintos stages.
-HSV_YELLOW_DIGIT = (np.array((15, 120, 120), np.uint8), np.array((45, 255, 255), np.uint8))
+HSV_YELLOW_DIGIT = (
+    np.array((15, 120, 120), np.uint8),
+    np.array((45, 255, 255), np.uint8),
+)
+
 
 def compute_meter_from_roi(
     roi_bgr: np.ndarray,
@@ -127,12 +142,14 @@ def compute_meter_from_roi(
         return pct, (onpx, cols_full, w)
     return pct
 
+
 # ---------- Estabilizador de METER ----------
 @dataclass
 class MeterStabilizerMTR:
     """
     Suaviza el % de meter y expone delta reciente (para hit-confirm/ametrallar ML).
     """
+
     win: int = 12
     ema: float = 0.6
 
@@ -145,7 +162,9 @@ class MeterStabilizerMTR:
         if not self.buf:
             return 0.0, 0.0
         # EMA simple
-        self.smoothed = self.ema * float(self.buf[-1]) + (1.0 - self.ema) * self.smoothed
+        self.smoothed = (
+            self.ema * float(self.buf[-1]) + (1.0 - self.ema) * self.smoothed
+        )
         # delta reciente (Ãºltimos 4 frames aprox.)
         recent = list(self.buf)[-4:]
         delta = (recent[-1] - recent[0]) if len(recent) >= 2 else 0.0
@@ -162,9 +181,16 @@ def _bin_white_fore(roi_bgr: np.ndarray) -> np.ndarray:
     _, bw = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     return bw
 
-def _has_enclosed_white_hole(bw_white_fore: np.ndarray,
-                             min_frac=0.06, max_frac=0.45,
-                             cx_lo=0.28, cx_hi=0.72, cy_lo=0.28, cy_hi=0.72) -> bool:
+
+def _has_enclosed_white_hole(
+    bw_white_fore: np.ndarray,
+    min_frac=0.06,
+    max_frac=0.45,
+    cx_lo=0.28,
+    cx_hi=0.72,
+    cy_lo=0.28,
+    cy_hi=0.72,
+) -> bool:
     """True si hay una isla BLANCA cerrada (agujero del 0) con centro ~central."""
     if bw_white_fore is None or bw_white_fore.size == 0:
         return False
@@ -184,19 +210,22 @@ def _has_enclosed_white_hole(bw_white_fore: np.ndarray,
         M = cv2.moments(c)
         if M["m00"] <= 0:
             continue
-        cx = M["m10"]/M["m00"]; cy = M["m01"]/M["m00"]
+        cx = M["m10"] / M["m00"]
+        cy = M["m01"] / M["m00"]
         if (cx_lo * w) <= cx <= (cx_hi * w) and (cy_lo * h) <= cy <= (cy_hi * h):
             return True
     return False
+
 
 def meter_digit_is_zero(roi_digit_bgr: np.ndarray) -> bool:
     """True si el dÃ­gito es '0' (agujero blanco central cerrado por el trazo)."""
     if roi_digit_bgr is None or roi_digit_bgr.size == 0:
         return False
     H, W = roi_digit_bgr.shape[:2]
-    inner = roi_digit_bgr[1:max(1, H - 1), 1:max(1, W - 1)]  # evita borde del marco
+    inner = roi_digit_bgr[1 : max(1, H - 1), 1 : max(1, W - 1)]  # evita borde del marco
     bw = _bin_white_fore(inner)
     return _has_enclosed_white_hole(bw)
+
 
 def _yellow_center_fraction(roi_bgr: np.ndarray, center_frac=0.5) -> float:
     """FracciÃ³n de pÃ­xeles amarillos dentro de una ventana central (para 1/2/3)."""
@@ -214,20 +243,23 @@ def _yellow_center_fraction(roi_bgr: np.ndarray, center_frac=0.5) -> float:
     frac = float((mask > 0).sum()) / float(mask.size + 1e-6)
     return frac
 
+
 def meter_stock_ge1_from_digit_hybrid(roi_digit_bgr: np.ndarray) -> bool:
     """
-    v6-like: 
+    v6-like:
       1) Si la ventana central tiene suficiente amarillo -> stock â‰¥1 (no-0).
       2) Si no, chequea el 'agujero' del 0 -> si hay, es 0 (sin stock).
       3) En caso dudoso, inclina a no-0 si algo de amarillo hay.
     """
     if roi_digit_bgr is None or roi_digit_bgr.size == 0:
         return False
-    frac_y = _yellow_center_fraction(roi_digit_bgr, center_frac=0.5)  # ventana 50% central
-    if frac_y >= 0.12:   # umbral tÃ­pico con ROIs estrechos
-        return True      # 1/2/3
+    frac_y = _yellow_center_fraction(
+        roi_digit_bgr, center_frac=0.5
+    )  # ventana 50% central
+    if frac_y >= 0.12:  # umbral tÃ­pico con ROIs estrechos
+        return True  # 1/2/3
     # No hay amarillo suficiente en el centro; Â¿es un 0?
     if meter_digit_is_zero(roi_digit_bgr):
-        return False     # 0
+        return False  # 0
     # Fallback suave: si hay algo de amarillo (â‰¥ 5%), asumimos no-0
     return frac_y >= 0.05

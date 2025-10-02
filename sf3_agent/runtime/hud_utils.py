@@ -18,6 +18,7 @@ import cv2
 
 HSVRange = Tuple[np.ndarray, np.ndarray]  # (lo, hi) como np.uint8
 
+
 def mask_union_hsv(hsv_img: np.ndarray, ranges: Iterable[HSVRange]) -> np.ndarray:
     """
     Une varios rangos HSV (lo/hi) en una sola máscara binaria (uint8 {0,255}).
@@ -33,6 +34,7 @@ def mask_union_hsv(hsv_img: np.ndarray, ranges: Iterable[HSVRange]) -> np.ndarra
         m = np.zeros(hsv_img.shape[:2], np.uint8)
     return m
 
+
 def hp_drop_recent(hist: List[Tuple[float, float]], window_frames: int = 10) -> float:
     """
     Hist: lista [(ts, hp%), ...]. Devuelve caída reciente (máx(prev) - actual)
@@ -46,6 +48,7 @@ def hp_drop_recent(hist: List[Tuple[float, float]], window_frames: int = 10) -> 
     current = window[-1][1]
     drop = prev_max - current
     return max(0.0, float(drop))
+
 
 def mtr_gain_recent(hist: List[Tuple[float, float]], window_frames: int = 10) -> float:
     """

@@ -131,7 +131,9 @@ def _make_hud_result() -> HUDProcessingResult:
     )
 
 
-def _make_snapshots() -> tuple[HUDProcessingResult, TrackingSnapshot, DetectionSnapshot]:
+def _make_snapshots() -> (
+    tuple[HUDProcessingResult, TrackingSnapshot, DetectionSnapshot]
+):
     hud_result = _make_hud_result()
     tracking = TrackingSnapshot(
         bbox_p1=None,

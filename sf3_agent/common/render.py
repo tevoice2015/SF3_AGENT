@@ -104,12 +104,13 @@ class DropOldestQueue(queue.Queue):
 @dataclass(frozen=True)
 class RenderConfig:
     """Configuration for renderers."""
-    backend: str = "opencv"          # "opencv" or "off"
+
+    backend: str = "opencv"  # "opencv" or "off"
     window_name: str = "BotVision"
     target_fps: int = 30
     queue_size: int = 2
-    recreate_gap_sec: float = 2.0    # watchdog threshold for re-creating window
-    resize_width: int = 768          # 0 = no resize
+    recreate_gap_sec: float = 2.0  # watchdog threshold for re-creating window
+    resize_width: int = 768  # 0 = no resize
     resize_height: int = 448
 
 
@@ -144,8 +145,12 @@ class OpenCVRenderer(Renderer):
             return
         self._started = True
         self._stop.clear()
-        t_render = threading.Thread(target=self._render_loop, name="BotVisionRender", daemon=True)
-        t_watch = threading.Thread(target=self._watchdog_loop, name="BotVisionWatchdog", daemon=True)
+        t_render = threading.Thread(
+            target=self._render_loop, name="BotVisionRender", daemon=True
+        )
+        t_watch = threading.Thread(
+            target=self._watchdog_loop, name="BotVisionWatchdog", daemon=True
+        )
         t_render.start()
         t_watch.start()
         self._threads = [t_render, t_watch]
@@ -177,7 +182,9 @@ class OpenCVRenderer(Renderer):
         try:
             self.cv2.namedWindow(self.cfg.window_name, self.cv2.WINDOW_NORMAL)
             if self.cfg.resize_width > 0 and self.cfg.resize_height > 0:
-                self.cv2.resizeWindow(self.cfg.window_name, self.cfg.resize_width, self.cfg.resize_height)
+                self.cv2.resizeWindow(
+                    self.cfg.window_name, self.cfg.resize_width, self.cfg.resize_height
+                )
         except Exception as exc:  # pragma: no cover - GUI dependent
             logger.warning("Failed to create window: %s", exc)
 
@@ -221,12 +228,19 @@ class OpenCVRenderer(Renderer):
         while not self._stop.is_set():
             time.sleep(1.0)
             if time.time() - self._last_ts > gap:
-                logger.warning("GUI freeze suspected: no new frame for > %.1fs. Recreating window.", gap)
+                logger.warning(
+                    "GUI freeze suspected: no new frame for > %.1fs. Recreating window.",
+                    gap,
+                )
                 try:
                     self.cv2.destroyAllWindows()
                     self.cv2.namedWindow(self.cfg.window_name, self.cv2.WINDOW_NORMAL)
                     if self.cfg.resize_width > 0 and self.cfg.resize_height > 0:
-                        self.cv2.resizeWindow(self.cfg.window_name, self.cfg.resize_width, self.cfg.resize_height)
+                        self.cv2.resizeWindow(
+                            self.cfg.window_name,
+                            self.cfg.resize_width,
+                            self.cfg.resize_height,
+                        )
                     self._last_ts = time.time()
                 except Exception as exc:  # pragma: no cover
                     logger.debug("Window recreation failed: %s", exc)
@@ -234,11 +248,14 @@ class OpenCVRenderer(Renderer):
 
 # ---- Factory ----
 
-def create_renderer(mode_debug: bool,
-                    backend: str = "opencv",
-                    fps: int = 30,
-                    window_name: str = "BotVision",
-                    queue_size: int = 2) -> Renderer:
+
+def create_renderer(
+    mode_debug: bool,
+    backend: str = "opencv",
+    fps: int = 30,
+    window_name: str = "BotVision",
+    queue_size: int = 2,
+) -> Renderer:
     """Return a renderer matching the flags.
 
     Parameters

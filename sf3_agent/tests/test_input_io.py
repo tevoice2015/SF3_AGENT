@@ -63,10 +63,10 @@ def io_env(monkeypatch):
         return win
 
     time_stub = TimeStub()
-    monkeypatch.setattr(input_io, 'WindowTarget', window_factory)
-    monkeypatch.setattr(input_io, 'KeyBackend', backend_factory)
-    monkeypatch.setattr(input_io, 'time', time_stub)
-    monkeypatch.setattr(input_io, '_sleep_ms', lambda ms: None)
+    monkeypatch.setattr(input_io, "WindowTarget", window_factory)
+    monkeypatch.setattr(input_io, "KeyBackend", backend_factory)
+    monkeypatch.setattr(input_io, "time", time_stub)
+    monkeypatch.setattr(input_io, "_sleep_ms", lambda ms: None)
 
     io = input_io.InputIO()
     return io, backend, windows[0], time_stub
@@ -116,14 +116,14 @@ def test_press_one_respects_window(monkeypatch, io_env):
     io, backend, window, _ = io_env
     backend.actions.clear()
     window.active = True
-    io._press_one('a')
-    io._release_one('a')
-    assert backend.actions == [('press', 'a'), ('release', 'a')]
+    io._press_one("a")
+    io._release_one("a")
+    assert backend.actions == [("press", "a"), ("release", "a")]
 
     backend.actions.clear()
     window.active = False
     window.refresh_result = False
-    io._press_one('b')
+    io._press_one("b")
     assert backend.actions == []
     assert window.refresh_calls == 1
 

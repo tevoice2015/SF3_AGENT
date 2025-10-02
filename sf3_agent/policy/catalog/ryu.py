@@ -18,61 +18,78 @@ P, K = "P", "K"
 LP, MP, HP = "LP", "MP", "HP"
 LK, MK, HK = "LK", "MK", "HK"
 
+
 def _safe(io: Any, method: str, *args, **kw):
     fn = getattr(io, method, None)
     if callable(fn):
         return fn(*args, **kw)
 
+
 def walk_forward(io: Any):
     _safe(io, "seq", [RIGHT, RIGHT])
+
 
 def walk_back(io: Any):
     _safe(io, "seq", [LEFT, LEFT])
 
+
 def crouch(io: Any):
     _safe(io, "seq", [DOWN])
+
 
 def jump_forward(io: Any):
     _safe(io, "seq", [UP, RIGHT])
 
+
 def jab(io: Any):
     _safe(io, "tap", LP) or _safe(io, "seq", [LP])
+
 
 def strong(io: Any):
     _safe(io, "tap", MP) or _safe(io, "seq", [MP])
 
+
 def fierce(io: Any):
     _safe(io, "tap", HP) or _safe(io, "seq", [HP])
+
 
 def short(io: Any):
     _safe(io, "tap", LK) or _safe(io, "seq", [LK])
 
+
 def forward_k(io: Any):
     _safe(io, "tap", MK) or _safe(io, "seq", [MK])
 
+
 def roundhouse(io: Any):
     _safe(io, "tap", HK) or _safe(io, "seq", [HK])
+
 
 # --------- Specials ----------
 def hadouken_p(io: Any):
     # qcf + P
     _safe(io, "seq", [DOWN, RIGHT, P])
 
+
 def shoryuken_p(io: Any):
     # dp + P : forward, down, down-forward
     _safe(io, "seq", [RIGHT, DOWN, "DOWNRIGHT", P])
+
 
 def tatsumaki_k(io: Any):
     # qcb + K
     _safe(io, "seq", [DOWN, LEFT, K])
 
+
 # --------- Super Arts (ejemplo SA1: qcf qcf + P) ----------
 def super_art1(io: Any):
     _safe(io, "seq", [DOWN, RIGHT, DOWN, RIGHT, P])
 
+
 # --------- Kara / Cancels (placeholder) ----------
 def kara_throw(io: Any):
     _safe(io, "seq", [MK, "LP+LK"])
+
 
 ACTIONS: Dict[str, Callable[[Any], None]] = {
     "walk_fwd": walk_forward,
