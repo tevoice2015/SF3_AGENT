@@ -10,7 +10,7 @@ import time
 from typing import Tuple, Optional, Mapping, Any
 
 from sf3_agent.runtime.input_io import InputIO
-from sf3_agent.policy.actions import resolve_action_sequence, compute_facing_right
+from sf3_agent.policy.actions import resolve_action_sequence
 from sf3_agent.runtime.game_state import GameState, HUDSnapshot
 
 
@@ -204,7 +204,6 @@ class SimpleRyuPolicy:
 
         # Lecturas útiles
         hud, telemetry = self._resolve_hud_and_map(state)
-        recent_hit_i_caused = self._recent_hit_caused_by_me(i_am_p1, hud, telemetry)
 
         # Umbrales de distancia
         FAR, MID = 150, 90

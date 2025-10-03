@@ -4,9 +4,9 @@ from sf3_agent.policy.base import BasePolicy
 import os
 from sf3_agent.policy.catalog import get_actions
 from sf3_agent.runtime.game_state import GameState, HUDSnapshot
-import sf3_agent.policy.catalog.ryu  # registra Ryu
-import sf3_agent.policy.catalog.ken  # registra Ken
-import sf3_agent.policy.catalog.chun  # registra Chun
+import sf3_agent.policy.catalog.ryu  # noqa: F401  # registra Ryu
+import sf3_agent.policy.catalog.ken  # noqa: F401  # registra Ken
+import sf3_agent.policy.catalog.chun  # noqa: F401  # registra Chun
 
 BBoxLike = Optional[Tuple[float, float, float, float]]  # (cx, cy, w, h)
 
@@ -38,7 +38,7 @@ class SimpleFighterPolicy(BasePolicy):
     def _distance(self, me: BBoxLike, opp: BBoxLike) -> float:
         if not me or not opp:
             return 9999.0
-        (mx, my, _, _), (ox, oy, _, _) = me, opp
+        (mx, _, _, _), (ox, _, _, _) = me, opp
         return abs(mx - ox)
 
     def _neutral(self, me: BBoxLike, opp: BBoxLike) -> None:

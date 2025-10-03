@@ -4,11 +4,10 @@
 
 from __future__ import annotations
 import time
-from typing import Iterable, List, Tuple, Sequence, Optional
+from typing import Iterable, Tuple, Sequence, Optional
 from sf3_agent.policy.actions import resolve_action_sequence
 from sf3_agent.runtime.window_target import WindowTarget
 from sf3_agent.runtime.input_backend import KeyBackend
-import sys
 
 try:
     from sf3_agent.runtime.game_state import GameState

@@ -1,6 +1,4 @@
 # tests/test_input_io.py
-import types
-
 import pytest
 
 from sf3_agent.runtime import input_io
@@ -53,7 +51,9 @@ class TimeStub:
 @pytest.fixture()
 def io_env(monkeypatch):
     backend = DummyBackend()
-    backend_factory = lambda: backend
+
+    def backend_factory():
+        return backend
 
     windows: list[DummyWindowTarget] = []
 

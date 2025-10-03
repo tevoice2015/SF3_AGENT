@@ -211,8 +211,8 @@ class _Kalman2D:
         S = self.H @ self.P @ self.H.T + self.R
         K = self.P @ self.H.T @ np.linalg.inv(S)
         self.x = self.x + (K @ y)
-        I = np.eye(4, dtype=np.float32)
-        self.P = (I - K @ self.H) @ self.P
+        identity = np.eye(4, dtype=np.float32)
+        self.P = (identity - K @ self.H) @ self.P
 
     def pos(self) -> Tuple[float, float]:
         return float(self.x[0, 0]), float(self.x[1, 0])

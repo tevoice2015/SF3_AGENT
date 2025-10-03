@@ -28,14 +28,13 @@ class Kalman2D:
             self.next_id = 1
             # el loop usará las BB crudas (fallback) si procede
             return []
-        matched_ids = set()
         z = np.array([[zx], [zy]], dtype=np.float32)
         y = z - (self.H @ self.x)
         S = self.H @ self.P @ self.H.T + self.R
         K = self.P @ self.H.T @ np.linalg.inv(S)
         self.x = self.x + (K @ y)
-        I = np.eye(4, dtype=np.float32)
-        self.P = (I - K @ self.H) @ self.P
+        identity = np.eye(4, dtype=np.float32)
+        self.P = (identity - K @ self.H) @ self.P
 
     def state(self):
         return (

@@ -8,8 +8,6 @@ import os
 
 from sf3_agent.runtime.frame_pipeline import HUDProcessor, build_game_state
 from sf3_agent.runtime.game_state import (
-    GameState,
-    HUDSnapshot,
     TrackingSnapshot,
     DetectionSnapshot,
     ProjectileTrackSnapshot,

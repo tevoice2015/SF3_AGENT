@@ -1,12 +1,11 @@
 # common/metrics.py
 import os
-import io
 import gzip
 import json
 import time
 import shutil
 import random
-from typing import Optional, Iterable, Dict, Any, List
+from typing import Optional, Dict, Any, List
 
 
 def _bool_env(name: str, default: bool) -> bool:

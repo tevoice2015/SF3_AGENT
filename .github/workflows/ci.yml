@@ -28,7 +28,7 @@ jobs:
         run: black --check .
 
       - name: Lint with Flake8
-        run: flake8 sf3_agent tests
+        run: flake8 sf3_agent
 
       - name: Run tests with pytest
         run: pytest -v

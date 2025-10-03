@@ -1,7 +1,7 @@
 # runtime/renderer_debug.py
 import cv2
 import numpy as np
-from typing import List, Tuple, Any
+from typing import Any
 
 from sf3_agent.runtime.hud_utils import mask_union_hsv
 

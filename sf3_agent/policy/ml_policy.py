@@ -1,6 +1,7 @@
 # policy/ml_policy.py
 from __future__ import annotations
-import random, time, math
+import random
+import time
 from typing import Tuple
 from sf3_agent.runtime.input_io import InputIO
 from sf3_agent.policy.actions import resolve_action_sequence, compute_facing_right
