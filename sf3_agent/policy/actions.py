@@ -1,6 +1,6 @@
 # policy/actions.py
 from __future__ import annotations
-from typing import Dict, List, Tuple, Iterable
+from typing import Dict, List, Tuple, Iterable, Optional
 
 """
 Catálogo de acciones + resolución a teclas físicas.
@@ -11,26 +11,16 @@ Catálogo de acciones + resolución a teclas físicas.
 """
 
 # -------------------- 1) Bindings (ajusta si tu mapeo difiere) --------------------
-"""
-KEYS: Dict[str, str | None] = {
-    "LEFT":  "f",
-    "RIGHT": "h",
-    "UP":    "t",
-    "DOWN":  "g",
+# Nota importante sobre keymaps:
+# - Por compatibilidad histórica existía un único mapeo global KEYS.
+# - Para permitir dos jugadores en el mismo proceso sin “espejo”,
+#   definimos KEYS_P1 y KEYS_P2, y hacemos que los resolutores acepten
+#   un parámetro opcional 'keys'. Si no se pasa, se usa KEYS_P1 (default).
 
-    "LP": "u",  # jab
-    "MP": "i",  # strong
-    "HP": "o",  # fierce
+KeyMap = Dict[str, str | None]
 
-    "LK": "j",  # short
-    "MK": "k",  # forward
-    "HK": "l",  # roundhouse
-
-    "PP": None,  # macros opcionales
-    "KK": None,
-}
-"""
-KEYS: Dict[str, str | None] = {
+# Default P1 bindings (flechas + ASDZXC)
+KEYS_P1: KeyMap = {
     "LEFT": "left",
     "RIGHT": "right",
     "UP": "up",
@@ -45,31 +35,53 @@ KEYS: Dict[str, str | None] = {
     "KK": None,
 }
 
+# Default P2 bindings (fila FH/TG + UIOJKL)
+KEYS_P2: KeyMap = {
+    "LEFT": "f",
+    "RIGHT": "h",
+    "UP": "t",
+    "DOWN": "g",
+    "LP": "u",  # jab
+    "MP": "i",  # strong
+    "HP": "o",  # fierce
+    "LK": "j",  # short
+    "MK": "k",  # forward
+    "HK": "l",  # roundhouse
+    "PP": None,  # macros opcionales
+    "KK": None,
+}
+
+# Mantener compatibilidad: KEYS apunta al mapeo P1 por defecto
+KEYS: KeyMap = KEYS_P1
+
 # -------------------- 2) Direcciones lógicas --------------------
 DIR_TOKENS = {"N", "F", "B", "U", "D", "DF", "DB", "UF", "UB"}
 
 
-def _resolve_dir(token: str, facing_right: bool) -> List[str]:
+def _resolve_dir(
+    token: str, facing_right: bool, *, keys: Optional[KeyMap] = None
+) -> List[str]:
+    keys = keys or KEYS
     if token == "N":
         return []
     if token == "U":
-        return [KEYS["UP"]]
+        return [keys["UP"]]
     if token == "D":
-        return [KEYS["DOWN"]]
-    F = KEYS["RIGHT"] if facing_right else KEYS["LEFT"]
-    B = KEYS["LEFT"] if facing_right else KEYS["RIGHT"]
+        return [keys["DOWN"]]
+    F = keys["RIGHT"] if facing_right else keys["LEFT"]
+    B = keys["LEFT"] if facing_right else keys["RIGHT"]
     if token == "F":
         return [F]
     if token == "B":
         return [B]
     if token == "DF":
-        return [KEYS["DOWN"], F]
+        return [keys["DOWN"], F]
     if token == "DB":
-        return [KEYS["DOWN"], B]
+        return [keys["DOWN"], B]
     if token == "UF":
-        return [KEYS["UP"], F]
+        return [keys["UP"], F]
     if token == "UB":
-        return [KEYS["UP"], B]
+        return [keys["UP"], B]
     raise ValueError(f"Dirección desconocida: {token}")
 
 
@@ -377,20 +389,23 @@ GROUPS = {
 
 
 # -------------------- 7) Resolución a teclas físicas --------------------
-def _resolve_step_tokens(tokens: Iterable[str], facing_right: bool) -> List[str]:
+def _resolve_step_tokens(
+    tokens: Iterable[str], facing_right: bool, *, keys: Optional[KeyMap] = None
+) -> List[str]:
+    keys = keys or KEYS
     dirs: List[str] = []
     btns: List[str] = []
     for t in tokens:
         if t in DIR_TOKENS:
-            dirs += _resolve_dir(t, facing_right)
+            dirs += _resolve_dir(t, facing_right, keys=keys)
         else:
-            key = KEYS.get(t)
+            key = keys.get(t)
             if key is None:
                 # Fallback macros PP/KK si no existen
                 if t == "PP":
-                    btns += [KEYS["LP"], KEYS["MP"]]
+                    btns += [keys["LP"], keys["MP"]]
                 elif t == "KK":
-                    btns += [KEYS["LK"], KEYS["MK"]]
+                    btns += [keys["LK"], keys["MK"]]
                 else:
                     raise ValueError(f"Botón no mapeado: {t}")
             else:
@@ -403,13 +418,13 @@ def _resolve_step_tokens(tokens: Iterable[str], facing_right: bool) -> List[str]
 
 
 def resolve_action_sequence(
-    action: str, facing_right: bool
+    action: str, facing_right: bool, *, keys: Optional[KeyMap] = None
 ) -> List[Tuple[List[str], int]]:
     if action not in ACTIONS:
         raise KeyError(f"Acción desconocida: {action}")
     seq = ACTIONS[action]
     out: List[Tuple[List[str], int]] = []
     for tokens, ms in seq:
-        keys = _resolve_step_tokens(tokens, facing_right)
-        out.append((keys, ms))
+        step_keys = _resolve_step_tokens(tokens, facing_right, keys=keys)
+        out.append((step_keys, ms))
     return out

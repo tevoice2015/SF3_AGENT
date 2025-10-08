@@ -71,6 +71,7 @@ def run_loop(
     renderer=None,  # DebugRenderer o None
     metrics=None,  # MetricsManager o None
     projectile_tracker=None,  # ProjectileTracker o None
+    stop_on_escape: bool = False,
     cfg: LoopConfig = LoopConfig(),
 ):
     # -- Identity verifier state --
@@ -100,10 +101,31 @@ def run_loop(
     dbg_every = int(os.environ.get("SF3_DEBUG_RATE", "15") or 15)
     dbg_force = os.environ.get("SF3_DEBUG_FORCE", "0") == "1"
 
+    esc_watch_enabled = False
+    _esc_was_down = False
+    _user32 = None
+    if stop_on_escape:
+        try:
+            import ctypes
+
+            _user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+            esc_watch_enabled = True
+        except Exception:
+            esc_watch_enabled = False
+
     while True:
         _frame_idx += 1
         # sincroniza Ã­ndice de frame con el logger unificado
-        dbg.frame_index = _frame_idx
+        if esc_watch_enabled and _user32 is not None:
+            esc_is_down = bool(_user32.GetAsyncKeyState(0x1B) & 0x8000)
+            if esc_is_down and not _esc_was_down:
+                dbg.info("loop.stop", reason="esc_pressed")
+                try:
+                    cv2.destroyAllWindows()
+                except Exception:
+                    pass
+                return
+            _esc_was_down = esc_is_down
 
         # ---- Captura
         frame, w, h = capture.grab_client()

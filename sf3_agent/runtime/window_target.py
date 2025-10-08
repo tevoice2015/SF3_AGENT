@@ -11,7 +11,7 @@ except Exception:  # pragma: no cover
 
 
 class WindowTarget:
-    """Encapsula la detección y validación de la ventana destino."""
+    """Encapsula la deteccion y validacion de la ventana destino."""
 
     def __init__(self, allowed_keywords: Iterable[str]):
         self.allowed = [k.lower() for k in allowed_keywords if k]
@@ -65,6 +65,33 @@ class WindowTarget:
                 return True
             handle = self.ensure()
             return bool(handle and fg == handle)
+        except Exception:
+            return False
+
+    def focus(self) -> bool:
+        """Intenta traer la ventana objetivo al frente."""
+        if win32gui is None:
+            return True
+        hwnd = self.ensure()
+        if not hwnd:
+            return False
+        try:
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        except Exception:
+            pass
+        try:
+            win32gui.SetForegroundWindow(hwnd)
+            return True
+        except Exception:
+            pass
+        try:
+            win32gui.BringWindowToTop(hwnd)
+            win32gui.SetActiveWindow(hwnd)
+        except Exception:
+            return False
+        try:
+            cur = win32gui.GetForegroundWindow()
+            return bool(cur and cur == hwnd)
         except Exception:
             return False
 

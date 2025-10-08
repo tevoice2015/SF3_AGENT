@@ -16,12 +16,7 @@ except Exception:  # pragma: no cover
 
 
 _ALLOWED_WINDOW_KEYWORDS = [
-    "finalburn",
-    "fbneo",
     "fightcade",
-    "mame",
-    "retroarch",
-    "sf3 debug",
     "sf3_debug",
     "sf3-agent debug",
 ]
@@ -72,6 +67,12 @@ class InputIO:
         self._window.refresh()
         return self._window.is_active()
 
+    def focus_window(self) -> bool:
+        try:
+            return bool(self._window.focus())
+        except Exception:
+            return False
+
     def set_atomic_default(
         self, enabled: bool, overlap_frames: int = 1, inter_step_frames: int = 0
     ):
@@ -79,10 +80,27 @@ class InputIO:
         self.atomic_default_overlap = max(0, int(overlap_frames))
         self.atomic_default_gap = max(0, int(inter_step_frames))
 
-    def __init__(self, default_inter_step_ms: int = DEFAULT_INTERSTEP_MS):
+    def __init__(
+        self,
+        default_inter_step_ms: int = DEFAULT_INTERSTEP_MS,
+        window_keywords: Optional[Iterable[str]] = None,
+    ):
         self.default_inter_step_ms = max(0, int(default_inter_step_ms))
 
-        self._window = WindowTarget(_ALLOWED_WINDOW_KEYWORDS)
+        keywords = list(_ALLOWED_WINDOW_KEYWORDS)
+        if window_keywords:
+            for kw in window_keywords:
+                if isinstance(kw, str) and kw.strip():
+                    keywords.append(kw)
+        merged: list[str] = []
+        seen = set()
+        for kw in keywords:
+            norm = kw.lower()
+            if norm in seen:
+                continue
+            seen.add(norm)
+            merged.append(kw)
+        self._window = WindowTarget(merged)
         self._backend = KeyBackend()
 
         # Atomic defaults

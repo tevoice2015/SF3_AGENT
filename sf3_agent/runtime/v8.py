@@ -92,6 +92,12 @@ def main():
         "--cooldown-ms", type=int, default=90, help="Cooldown para la policy scripted"
     )
     ap.add_argument(
+        "--window-substr",
+        type=str,
+        default="Street Fighter III 3rd Strike",
+        help="Substring del titulo de la ventana del juego",
+    )
+    ap.add_argument(
         "--policy",
         choices=["scripted", "ml", "scripted_mod"],
         default="scripted",
@@ -111,6 +117,12 @@ def main():
     )
     args = ap.parse_args()
 
+    if args.debug:
+        dbg.enabled = True
+        dbg.verbose = True
+    elif os.environ.get("SF3_DEBUG_FORCE", "0") != "1":
+        dbg.verbose = False
+
     # Consejo para ver prints en vivo (evita buffering)
     if os.environ.get("SF3_DEBUG_TIPS", "1") == "1":
         dbg.info(
@@ -120,37 +132,13 @@ def main():
 
     metrics = MetricsManager(app="sf3-v8", run_id=time.strftime("%Y%m%d-%H%M%S"))
 
-    # Dependencias
-    wc = WindowCapture("Street Fighter III 3rd Strike")
-    detector = YOLODetector(args.model, conf=args.conf, device=args.device)
-    try:
-        dbg.info("model.names", names=detector.class_names)
-    except Exception:
-        dbg.warn("no se pudo imprimir model.names")
-    tracker = IdentityTracker()
-    proj_tracker = ProjectileTracker()
-
-    # IO + policy
-    if args.play:
-        # NO pasamos 'backend' al constructor: InputIO actual no lo acepta.
-        io = InputIO(default_inter_step_ms=args.interstep_ms)
-        io.enable_frame_clock(fps=59.94)
-        io.set_atomic_default(True, 1, 0)
-        policy = get_policy(
-            args.policy,
-            io,
-            cooldown_ms=args.cooldown_ms,
-            i_am_p1=(args.iam.upper() == "P1"),
-        )
-        dbg.info("policy.selected", selected=args.policy, cls=policy.__class__.__name__)
-    else:
-        io = None
-        policy = None
-
+    window_substr = (args.window_substr or "Street Fighter III 3rd Strike").strip()
+    if not window_substr:
+        window_substr = "Street Fighter III 3rd Strike"
     cfg = LoopConfig(
         base_w=384,
         base_h=224,
-        window_substr="Street Fighter III 3rd Strike",
+        window_substr=window_substr,
         portrait_p1=(5, 42, 34, 45),
         portrait_p2=(348, 42, 377, 45),
         roi_hp_p1=ROI_HP_P1,
@@ -165,6 +153,38 @@ def main():
         hit_window=args.hit_window,
         debug=args.debug,
     )
+
+    # Dependencias
+    wc = WindowCapture(cfg.window_substr)
+    detector = YOLODetector(args.model, conf=args.conf, device=args.device)
+    try:
+        dbg.info("model.names", names=detector.class_names)
+    except Exception:
+        dbg.warn("no se pudo imprimir model.names")
+    tracker = IdentityTracker()
+    proj_tracker = ProjectileTracker()
+
+    # IO + policy
+    if args.play:
+        # NO pasamos 'backend' al constructor: InputIO actual no lo acepta.
+        io = InputIO(
+            default_inter_step_ms=args.interstep_ms,
+            window_keywords=[cfg.window_substr],
+        )
+        if not io.focus_window():
+            dbg.warn("window.focus_failed", substr=cfg.window_substr)
+        io.enable_frame_clock(fps=59.94)
+        io.set_atomic_default(True, 1, 0)
+        policy = get_policy(
+            args.policy,
+            io,
+            cooldown_ms=args.cooldown_ms,
+            i_am_p1=(args.iam.upper() == "P1"),
+        )
+        dbg.info("policy.selected", selected=args.policy, cls=policy.__class__.__name__)
+    else:
+        io = None
+        policy = None
 
     hud_compute = {
         "health": compute_health_from_roi,
