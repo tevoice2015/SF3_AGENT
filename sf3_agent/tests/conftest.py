@@ -1,4 +1,6 @@
 # sf3_agent/tests/conftest.py
+# set EVAL_DATASET_DIR=C:\Users\Usuario\Documents\Programacion\sf3_agent_B\captures
+# set YOLO_MODEL=C:\Users\Usuario\Documents\Programacion\YOLO\runs_v7\train19\weights\best.pt
 import sys
 from pathlib import Path
 import os
