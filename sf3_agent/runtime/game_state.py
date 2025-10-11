@@ -50,6 +50,14 @@ class TrackingSnapshot:
     ready: bool
     palette_locked: bool
     facing_right: Optional[bool] = None
+    identity_decision: Optional[str] = None
+    identity_confidence: Optional[float] = None
+    identity_gap: Optional[float] = None
+    identity_uncertain_streak: Optional[int] = None
+    identity_freeze: Optional[bool] = None
+    identity_switch_count: Optional[int] = None
+    identity_cooldown_remaining: Optional[float] = None
+    identity_time_since_switch: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +178,24 @@ class GameState(MappingABC):
             "bbox_raw_p2": self.tracking.bbox_p2,
             "projectiles": [p.summary() for p in self.detections.projectile_tracks],
         }
+        if self.tracking.identity_decision is not None:
+            telemetry["id_decision"] = self.tracking.identity_decision
+        if self.tracking.identity_confidence is not None:
+            telemetry["id_confidence"] = self.tracking.identity_confidence
+        if self.tracking.identity_gap is not None:
+            telemetry["id_gap_h0"] = self.tracking.identity_gap
+        if self.tracking.identity_uncertain_streak is not None:
+            telemetry["id_uncertain_streak"] = self.tracking.identity_uncertain_streak
+        if self.tracking.identity_freeze is not None:
+            telemetry["id_freeze"] = self.tracking.identity_freeze
+        if self.tracking.identity_switch_count is not None:
+            telemetry["id_switch_count"] = self.tracking.identity_switch_count
+        if self.tracking.identity_cooldown_remaining is not None:
+            telemetry["id_cooldown_remaining"] = (
+                self.tracking.identity_cooldown_remaining
+            )
+        if self.tracking.identity_time_since_switch is not None:
+            telemetry["id_time_since_switch"] = self.tracking.identity_time_since_switch
         if self.extras is not None:
             telemetry.update(dict(self.extras))
         object.__setattr__(self, "_telemetry", MappingProxyType(telemetry))

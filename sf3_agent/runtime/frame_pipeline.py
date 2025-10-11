@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Any, Dict, Tuple
+from types import MappingProxyType
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
@@ -146,7 +147,9 @@ def build_game_state(
     hud_result: HUDProcessingResult,
     tracking_snapshot,
     detection_snapshot,
+    extras: Optional[Dict[str, Any]] = None,
 ) -> GameState:
+    extras_proxy = MappingProxyType(dict(extras)) if extras else None
     return GameState(
         frame_index=frame_index,
         timestamp=timestamp,
@@ -155,4 +158,5 @@ def build_game_state(
         tracking=tracking_snapshot,
         detections=detection_snapshot,
         config=cfg,
+        extras=extras_proxy,
     )

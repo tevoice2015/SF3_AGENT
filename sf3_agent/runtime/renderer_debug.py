@@ -198,7 +198,7 @@ class DebugRenderer:
         cv2.putText(
             vis,
             txt_p1,
-            (x2 + 4, y2 - 2),
+            (x2 + 7, y2 - 10),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.4,
             col_on if stock_ge1_p1 else col_off,
@@ -209,7 +209,7 @@ class DebugRenderer:
         cv2.putText(
             vis,
             txt_p2,
-            (x1 - 70, y2 - 2),
+            (x1 - 70, y2 - 10),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.4,
             col_on if stock_ge1_p2 else col_off,
@@ -221,9 +221,9 @@ class DebugRenderer:
         cv2.putText(
             vis,
             f"YOLO+Track {t_track_ms:.2f}ms | cols_full L/R: {c1}/{c2} thr={self.thresh_meter_fraction:.2f}",
-            (8, cfg.base_h - 10),
+            (8, cfg.base_h - 30),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.5,
+            0.4,
             (240, 240, 240),
             1,
             cv2.LINE_AA,

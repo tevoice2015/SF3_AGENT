@@ -81,6 +81,11 @@ SPECIAL_BY_CHARACTER: Dict[str, str] = {
 
 BASE_PHASES: Sequence[Dict[str, object]] = (
     {
+        "name": "special_exchange",
+        "duration": 20,
+        "actions": {"P1": "SPECIAL", "P2": "BLOCK_LOW"},
+    },
+    {
         "name": "p1_dash_fwd",
         "duration": 10,
         "actions": {"P1": "DASH_FWD", "P2": "WALK_FWD"},

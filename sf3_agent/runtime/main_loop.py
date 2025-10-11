@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 from typing import Tuple, Any, Dict
 import time
-import numpy as np
 import cv2
 import os
 
@@ -74,14 +73,6 @@ def run_loop(
     stop_on_escape: bool = False,
     cfg: LoopConfig = LoopConfig(),
 ):
-    # -- Identity verifier state --
-    _verif_last_ts = 0.0
-    _verif_bad_streak = 0
-    _last_p1bb = None
-    _last_p2bb = None
-    _last_p1bb_ts = 0.0
-    _last_p2bb_ts = 0.0
-
     base_w, base_h = cfg.base_w, cfg.base_h
 
     hud_processor = HUDProcessor(cfg, hud_compute, hud_stabilizers)
@@ -161,23 +152,23 @@ def run_loop(
         hp_p2 = hud_snapshot.hp_p2
         meter_p1 = hud_snapshot.meter_p1
         meter_p2 = hud_snapshot.meter_p2
-        meter_p1_raw = hud_snapshot.meter_raw_p1
-        meter_p2_raw = hud_snapshot.meter_raw_p2
+        # meter_p1_raw = hud_snapshot.meter_raw_p1
+        # meter_p2_raw = hud_snapshot.meter_raw_p2
         stock_ge1_p1 = hud_snapshot.stock_ge1_p1
         stock_ge1_p2 = hud_snapshot.stock_ge1_p2
         hp_drop_p1 = hud_snapshot.hp_drop_p1
         hp_drop_p2 = hud_snapshot.hp_drop_p2
         mtr_gain_p1 = hud_snapshot.meter_gain_p1
         mtr_gain_p2 = hud_snapshot.meter_gain_p2
-        recent_hit_on_p1 = hud_snapshot.recent_hit_on_p1
-        recent_hit_on_p2 = hud_snapshot.recent_hit_on_p2
+        # recent_hit_on_p1 = hud_snapshot.recent_hit_on_p1
+        # recent_hit_on_p2 = hud_snapshot.recent_hit_on_p2
 
-        roi_hp1 = hud_result.roi_hp_p1
-        roi_hp2 = hud_result.roi_hp_p2
+        # roi_hp1 = hud_result.roi_hp_p1
+        # roi_hp2 = hud_result.roi_hp_p2
         roi_m1 = hud_result.roi_meter_p1
         roi_m2 = hud_result.roi_meter_p2
-        roi_d1 = hud_result.roi_digit_p1
-        roi_d2 = hud_result.roi_digit_p2
+        # roi_d1 = hud_result.roi_digit_p1
+        # roi_d2 = hud_result.roi_digit_p2
 
         # ---- DetecciÃ³n (jugadores + proyectiles)
         dets = detector.detect(vis)  # compat: top-2 no-proyectiles
@@ -230,221 +221,15 @@ def run_loop(
         t0 = time.time()
         p1bb, p2bb, inited = tracker.update(vis, dets, face_p1_hist, face_p2_hist)
         t_track_ms = (time.time() - t0) * 1000.0
-        # ---- Body-similarity identity calibration (no portraits) ----
-        try:
-
-            def _hs_hist_from_bb(bb):
-                if bb is None or (hasattr(bb, "__len__") and len(bb) < 4):
-                    return None
-                x, y, w, h = bb
-                xi = int(x + 0.12 * w)
-                yi = int(y + 0.28 * h)
-                wi = max(1, int(0.76 * w))
-                hi = max(1, int(0.44 * h))
-                roi = vis[yi : yi + hi, xi : xi + wi]
-                if roi.size == 0:
-                    return None
-                hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-                m = (hsv[:, :, 1] >= 45) & (hsv[:, :, 2] >= 45)
-                mask = m.astype(np.uint8) * 255
-                hist = cv2.calcHist([hsv], [0, 1], mask, [24, 24], [0, 180, 0, 256])
-                hist = hist.astype("float32")
-                hist /= hist.sum() + 1e-6
-                return hist
-
-            def _sim(h1, h2):
-                if h1 is None or h2 is None:
-                    return 0.0
-                return 1.0 - float(cv2.compareHist(h1, h2, cv2.HISTCMP_BHATTACHARYYA))
-
-            anchor_me = getattr(tracker, "anchor_me", None)
-            anchor_opp = getattr(tracker, "anchor_opp", None)
-            if anchor_me is None:
-                anchor_me = getattr(
-                    tracker, "anchor_p1" if i_am_p1 else "anchor_p2", None
-                )
-            if anchor_opp is None:
-                anchor_opp = getattr(
-                    tracker, "anchor_p2" if i_am_p1 else "anchor_p1", None
-                )
-            palette_locked = bool(getattr(tracker, "palette_locked", False))
-            early = (_frame_idx < 120) or (not palette_locked)
-            if (p1bb is not None) and (p2bb is not None):
-                h_p1 = _hs_hist_from_bb(p1bb)
-                h_p2 = _hs_hist_from_bb(p2bb)
-                if early and (anchor_me is None or anchor_opp is None):
-                    if i_am_p1:
-                        if anchor_me is None:
-                            anchor_me = h_p1
-                        if anchor_opp is None:
-                            anchor_opp = h_p2
-                    else:
-                        if anchor_me is None:
-                            anchor_me = h_p2
-                        if anchor_opp is None:
-                            anchor_opp = h_p1
-                    if hasattr(tracker, "anchor_me"):
-                        tracker.anchor_me = anchor_me
-                    if hasattr(tracker, "anchor_opp"):
-                        tracker.anchor_opp = anchor_opp
-                if (
-                    anchor_me is not None
-                    and anchor_opp is not None
-                    and h_p1 is not None
-                    and h_p2 is not None
-                ):
-                    s_dir = _sim(h_p1, anchor_me) + _sim(h_p2, anchor_opp)
-                    s_crs = _sim(h_p1, anchor_opp) + _sim(h_p2, anchor_me)
-                    margin = 0.04
-                    want_swap = early and (s_crs > (s_dir + margin))
-                    if want_swap:
-                        p1bb, p2bb = p2bb, p1bb
-                        try:
-                            if hasattr(tracker, "palette_locked"):
-                                tracker.palette_locked = False
-                            if hasattr(tracker, "_last_reinit_ts"):
-                                tracker._last_reinit_ts = 0.0
-                            tracker.set_perspective(i_am_p1)
-                            dbg.warn(
-                                "id.bodycalib.swap",
-                                s_dir=float(s_dir),
-                                s_crs=float(s_crs),
-                            )
-                        except Exception:
-                            pass
-                    else:
-                        alpha = 0.08
-
-                        def _ema(dst, src):
-                            if dst is None or src is None:
-                                return src
-                            return (1.0 - alpha) * dst + alpha * src
-
-                        if i_am_p1:
-                            if hasattr(tracker, "anchor_me"):
-                                tracker.anchor_me = _ema(anchor_me, h_p1)
-                            if hasattr(tracker, "anchor_opp"):
-                                tracker.anchor_opp = _ema(anchor_opp, h_p2)
-                        else:
-                            if hasattr(tracker, "anchor_me"):
-                                tracker.anchor_me = _ema(anchor_me, h_p2)
-                            if hasattr(tracker, "anchor_opp"):
-                                tracker.anchor_opp = _ema(anchor_opp, h_p1)
-        except Exception as _e:
-            dbg.warn("id.bodycalib.error", err=str(_e))
-
-        # ---- 0.5s body-only identity verifier (fast) ----
-        try:
-            if "_verif_last_ts" not in locals():
-                _verif_last_ts = 0.0
-                _verif_bad_streak = 0
-            now_ts = time.time()
-            if (now_ts - _verif_last_ts) >= 0.5:
-                _verif_last_ts = now_ts
-                # Update last-valid cache
-                if p1bb is not None:
-                    _last_p1bb, _last_p1bb_ts = p1bb, now_ts
-                if p2bb is not None:
-                    _last_p2bb, _last_p2bb_ts = p2bb, now_ts
-                # Backfill if fresh
-                if (
-                    (p1bb is None)
-                    and (_last_p1bb is not None)
-                    and ((now_ts - _last_p1bb_ts) <= 0.10)
-                ):
-                    p1bb = _last_p1bb
-                if (
-                    (p2bb is None)
-                    and (_last_p2bb is not None)
-                    and ((now_ts - _last_p2bb_ts) <= 0.10)
-                ):
-                    p2bb = _last_p2bb
-                # Soft reinit if missing >=1s
-                if (p1bb is None and (now_ts - _last_p1bb_ts) >= 1.0) or (
-                    p2bb is None and (now_ts - _last_p2bb_ts) >= 1.0
-                ):
-                    try:
-                        if hasattr(tracker, "palette_locked"):
-                            tracker.palette_locked = False
-                        if hasattr(tracker, "_last_reinit_ts"):
-                            tracker._last_reinit_ts = 0.0
-                        tracker.set_perspective(i_am_p1)
-                        dbg.warn("id.bodyverifier.softreinit.missing_bb")
-                    except Exception:
-                        pass
-                    continue
-                if (p1bb is None) or (p2bb is None):
-                    continue
-                _verif_last_ts = now_ts
-
-                def _hs_hist_from_bb(bb):
-                    if bb is None or (hasattr(bb, "__len__") and len(bb) < 4):
-                        return None
-                    x, y, w, h = bb
-                    xi = int(x + 0.12 * w)
-                    yi = int(y + 0.28 * h)
-                    wi = max(1, int(0.76 * w))
-                    hi = max(1, int(0.44 * h))
-                    roi = vis[yi : yi + hi, xi : xi + wi]
-                    if roi.size == 0:
-                        return None
-                    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-                    m = (hsv[:, :, 1] >= 45) & (hsv[:, :, 2] >= 45)
-                    mask = m.astype(np.uint8) * 255
-                    hist = cv2.calcHist([hsv], [0, 1], mask, [24, 24], [0, 180, 0, 256])
-                    hist = hist.astype("float32")
-                    hist /= hist.sum() + 1e-6
-                    return hist
-
-                def _sim(h1, h2):
-                    if h1 is None or h2 is None:
-                        return 0.0
-                    return 1.0 - float(
-                        cv2.compareHist(h1, h2, cv2.HISTCMP_BHATTACHARYYA)
-                    )
-
-                anchor_me = getattr(tracker, "anchor_me", None)
-                if anchor_me is None:
-                    anchor_me = getattr(
-                        tracker, "anchor_p1" if i_am_p1 else "anchor_p2", None
-                    )
-                anchor_opp = getattr(tracker, "anchor_opp", None)
-                if anchor_opp is None:
-                    anchor_opp = getattr(
-                        tracker, "anchor_p2" if i_am_p1 else "anchor_p1", None
-                    )
-                h_p1 = _hs_hist_from_bb(p1bb)
-                h_p2 = _hs_hist_from_bb(p2bb)
-                margin = 0.04
-                if (
-                    anchor_me is not None
-                    and anchor_opp is not None
-                    and h_p1 is not None
-                    and h_p2 is not None
-                ):
-                    s_dir = _sim(h_p1, anchor_me) + _sim(h_p2, anchor_opp)
-                    s_crs = _sim(h_p1, anchor_opp) + _sim(h_p2, anchor_me)
-                    mismatch = s_crs > (s_dir + margin)
-                    strong_mismatch = s_crs > (s_dir + 0.10)
-                    _verif_bad_streak = (_verif_bad_streak + 1) if mismatch else 0
-                    if strong_mismatch or (_verif_bad_streak >= 1):
-                        _verif_bad_streak = 0
-                        p1bb, p2bb = p2bb, p1bb
-                        try:
-                            if hasattr(tracker, "palette_locked"):
-                                tracker.palette_locked = False
-                            if hasattr(tracker, "_last_reinit_ts"):
-                                tracker._last_reinit_ts = 0.0
-                            tracker.set_perspective(i_am_p1)
-                            dbg.warn(
-                                "id.bodyverifier.swap",
-                                s_dir=float(s_dir),
-                                s_crs=float(s_crs),
-                            )
-                        except Exception:
-                            pass
-        except Exception as _e:
-            dbg.warn("id.bodyverifier.error", err=str(_e))
+        identity_trace = getattr(tracker, "last_trace", {}) or {}
+        identity_decision = identity_trace.get("decision")
+        identity_confidence = identity_trace.get("identity_confidence")
+        identity_gap = identity_trace.get("gap_h0")
+        identity_uncertain = identity_trace.get("uncertain_streak")
+        identity_freeze = identity_trace.get("freeze")
+        identity_switch_count = identity_trace.get("switch_count")
+        identity_cooldown = identity_trace.get("cooldown_remaining")
+        identity_time_since_switch = identity_trace.get("time_since_last_switch")
 
         # ---- Tracking de proyectiles
         projectiles = (
@@ -481,6 +266,25 @@ def run_loop(
         projectile_snapshots = tuple(
             ProjectileTrackSnapshot.from_runtime(t) for t in (projectiles or [])
         )
+        identity_extras: Dict[str, Any] = {}
+        if identity_trace:
+            for key, value in {
+                "id_decision": identity_decision,
+                "id_gap_h0": identity_gap,
+                "id_swap_gap": identity_trace.get("swap_gap"),
+                "id_score_h0": identity_trace.get("score_h0"),
+                "id_score_h1": identity_trace.get("score_h1"),
+                "id_uncertain_streak": identity_uncertain,
+                "id_freeze": identity_freeze,
+                "id_switch_count": identity_switch_count,
+                "id_cooldown_remaining": identity_cooldown,
+                "id_time_since_last_switch": identity_time_since_switch,
+                "id_pair_iou": identity_trace.get("pair_iou"),
+                "id_anchors_ready": identity_trace.get("anchors_ready"),
+                "id_confidence": identity_confidence,
+            }.items():
+                if value is not None:
+                    identity_extras[key] = value
         tracking_snapshot = TrackingSnapshot(
             bbox_p1=p1bb,
             bbox_p2=p2bb,
@@ -490,6 +294,22 @@ def run_loop(
             ready=tracker_ready,
             palette_locked=bool(getattr(tracker, "palette_locked", False)),
             facing_right=None,
+            identity_decision=identity_decision,
+            identity_confidence=identity_confidence,
+            identity_gap=identity_gap,
+            identity_uncertain_streak=(
+                int(identity_uncertain) if identity_uncertain is not None else None
+            ),
+            identity_freeze=(
+                bool(identity_freeze) if identity_freeze is not None else None
+            ),
+            identity_switch_count=(
+                int(identity_switch_count)
+                if identity_switch_count is not None
+                else None
+            ),
+            identity_cooldown_remaining=identity_cooldown,
+            identity_time_since_switch=identity_time_since_switch,
         )
         detection_snapshot = DetectionSnapshot(
             fighters=tuple(dets or []),
@@ -506,6 +326,7 @@ def run_loop(
             hud_result=hud_result,
             tracking_snapshot=tracking_snapshot,
             detection_snapshot=detection_snapshot,
+            extras=identity_extras if identity_extras else None,
         )
         if io is not None:
             setattr(io, "game_state", state)
