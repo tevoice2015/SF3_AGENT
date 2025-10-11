@@ -30,8 +30,11 @@ jobs:
       - name: Lint with Flake8
         run: flake8 sf3_agent
 
-      - name: Run tests with pytest
-        run: pytest -v
+      - name: Run tests (con dataset de muestra)
+        env:
+          EVAL_DATASET_DIR: ${{ github.workspace }}/captures
+          YOLO_MODEL: ${{ github.workspace }}/tests/sample_model/best.pt
+        run: pytest -q        
 
       - name: Test coverage
         run: pytest --cov=sf3_agent --cov-report=xml
