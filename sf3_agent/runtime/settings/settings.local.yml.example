@@ -1,0 +1,9 @@
+# Este archivo es opcional y debe estar en .gitignore
+# Úsalo para rutas locales o títulos de ventana específicos de tu máquina
+# Copia como settings.local.yml y edítalo a gusto.
+
+video:
+  target_window_title: "GGPOFBA (Mi ventana)"
+
+detector:
+  model_path: "D:\\models\\yolov8n_sf3.pt"

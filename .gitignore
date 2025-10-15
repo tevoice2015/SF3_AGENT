@@ -1,2 +1,3 @@
 metrics/
 .venv/
+sf3_agent/runtime/settings/settings.local.yml

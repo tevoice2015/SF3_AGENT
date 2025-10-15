@@ -1,0 +1,73 @@
+profile: dev
+
+device:
+  use_cuda: true
+  cuda_device: 0
+seed:
+  global_seed: 123
+  torch_deterministic: true
+
+video:
+  source: window
+  target_window_title: "Street Fighter III 3rd Strike"
+  fps_target: 60
+  width: 640
+  height: 480
+
+detector:
+  backend: yolov8
+  img_size: 384
+  conf_thr: 0.35
+  iou_thr: 0.45
+  max_det: 64
+
+tracker:
+  algo: identity
+  max_age: 10
+  match_iou_thr: 0.3
+
+hud:
+  mode: template
+  expect_timer_fps: 60
+
+policy:
+  kind: scripted
+  device: cuda
+  catalog_name: "P1"
+
+scheduler:
+  k_delay_frames: 2
+  pulse_ms_min_btn: 20
+  pulse_ms_min_dir: 30
+  gap_ms_dir: 12
+  gap_ms_btn: 12
+
+input:
+  backend: win32
+  rate_limit_cmds_per_sec: 120
+
+renderer:
+  enabled: false
+  mode: debug
+  window_title: "SF3 Agent Overlay"
+  overlay:
+    show_bboxes: true
+    show_tracks: true
+    show_hud: true
+    show_fps: true
+    show_latency: true
+    show_inputs: false
+
+telemetry:
+  enabled: true
+  log_each_n_frames: 60
+
+recorder:
+  enabled: false
+  out_dir: "runs/episodes"
+  format: jsonl
+
+paths:
+  models_dir: "models/"
+  data_dir: "data/"
+  logs_dir: "runs/logs"

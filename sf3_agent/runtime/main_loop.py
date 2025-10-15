@@ -80,7 +80,7 @@ def run_loop(
     _frame_idx = 0
     _dbg_rate = int(os.environ.get("SF3_DEBUG_RATE", "15") or 15)
 
-    # Clases que se consideran proyectiles (nombre y/o id numÃ©rico como string)
+    # Clases que se consideran proyectiles (nombre y/o id numérico como string)
     proj_classes = set(
         s.strip().lower()
         for s in os.environ.get("SF3_PROJECTILE_CLASSES", "projectile,1").split(",")
@@ -106,7 +106,7 @@ def run_loop(
 
     while True:
         _frame_idx += 1
-        # sincroniza Ã­ndice de frame con el logger unificado
+        # sincroniza índice de frame con el logger unificado
         if esc_watch_enabled and _user32 is not None:
             esc_is_down = bool(_user32.GetAsyncKeyState(0x1B) & 0x8000)
             if esc_is_down and not _esc_was_down:
@@ -139,7 +139,7 @@ def run_loop(
         else:
             vis = frame.copy()
 
-        # ---- HUD: retratos â†’ paleta de rostro
+        # ---- HUD: retratos → paleta de rostro
         x1, y1, x2, y2 = cfg.portrait_p1
         face_p1_hist = face_hist_from_roi_bgr(vis[y1:y2, x1:x2])
         x1, y1, x2, y2 = cfg.portrait_p2
@@ -170,10 +170,12 @@ def run_loop(
         # roi_d1 = hud_result.roi_digit_p1
         # roi_d2 = hud_result.roi_digit_p2
 
-        # ---- DetecciÃ³n (jugadores + proyectiles)
-        dets = detector.detect(vis)  # compat: top-2 no-proyectiles
+        # ---- Detección (jugadores + proyectiles)
+        dets = detector.detect(vis)
         try:
-            dets_all = detector.detect_all(vis)
+            dets_all = detector.detect_all(
+                vis
+            )  # lista de dicts {"cls","cls_id","conf","bb"}
         except Exception:
             dets_all = []
 
@@ -255,7 +257,6 @@ def run_loop(
                 }
             )
 
-        # AÃ±adir proyectiles a telemetrÃ­a
         # ---- Immutable GameState snapshot ----
         tracker_ready = False
         if hasattr(tracker, "ready_for_policy"):
@@ -330,6 +331,7 @@ def run_loop(
         )
         if io is not None:
             setattr(io, "game_state", state)
+
         # ---- Policy step
         if (
             policy is not None
@@ -364,7 +366,8 @@ def run_loop(
                     dbg.error("policy.step exception", err=str(e2))
             except Exception as e:
                 dbg.error("policy.step exception", err=str(e))
-        # ---- MÃ©tricas (cada SF3_DEBUG_RATE frames)
+
+        # ---- Métricas (cada SF3_DEBUG_RATE frames)
         if metrics is not None and (_frame_idx % max(1, _dbg_rate) == 0):
             try:
                 metrics.log_frame(state.telemetry)

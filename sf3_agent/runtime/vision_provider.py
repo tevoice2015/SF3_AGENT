@@ -23,6 +23,31 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, ctypes.c_void_p)
 
 
+def _is_window_minimized(hwnd: int) -> bool:
+    return bool(user32.IsIconic(hwnd))
+
+
+def _get_class_name(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, buf, 256)
+    return buf.value or ""
+
+
+def _get_window_rect(hwnd: int) -> Tuple[int, int, int, int]:
+    rect = W.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)
+
+
+def _window_area(hwnd: int) -> int:
+    try:
+        l, t, r, b = _get_window_rect(hwnd)
+        return max(0, r - l) * max(0, b - t)
+    except Exception:
+        return 0
+
+
 def _get_window_text(hwnd: int) -> str:
     length = user32.GetWindowTextLengthW(hwnd)
     buf = ctypes.create_unicode_buffer(length + 1)
@@ -35,22 +60,43 @@ def _is_window_visible(hwnd: int) -> bool:
 
 
 def find_window_by_substr(substr: str) -> Optional[int]:
-    """Encuentra el primer HWND cuyo título contiene 'substr' (case-insensitive)."""
+    """
+    Encuentra el mejor HWND cuyo título contiene 'substr' (case-insensitive),
+    ignorando consolas y ventanas invisibles/minimizadas. Devuelve la de mayor área.
+    """
     substr = (substr or "").strip()
     if not substr:
         return None
-    handles: List[int] = []
+
+    matches: List[int] = []
 
     @EnumWindowsProc
     def enum_proc(hwnd, lparam):
-        if _is_window_visible(hwnd):
-            title = _get_window_text(hwnd)
-            if substr.lower() in (title or "").lower():
-                handles.append(hwnd)
+        if not _is_window_visible(hwnd):
+            return True
+        if _is_window_minimized(hwnd):
+            return True
+
+        title = _get_window_text(hwnd)
+        if not title.strip():
+            return True
+
+        # Ignorar consolas
+        cls = _get_class_name(hwnd)
+        if cls == "ConsoleWindowClass":
+            return True
+
+        if substr.lower() in title.lower():
+            matches.append(hwnd)
         return True
 
     user32.EnumWindows(enum_proc, 0)
-    return handles[0] if handles else None
+    if not matches:
+        return None
+
+    # Elegir la de mayor área
+    matches.sort(key=_window_area, reverse=True)
+    return matches[0]
 
 
 def get_client_rect_screen(hwnd: int) -> Tuple[int, int, int, int]:
@@ -83,12 +129,17 @@ class WindowCapture:
     """
 
     def __init__(self, window_title_substr: str):
-        self.window_substr = window_title_substr
-        self.hwnd: Optional[int] = find_window_by_substr(window_title_substr)
+        self.window_substr = (window_title_substr or "").strip()
+        self.hwnd: Optional[int] = find_window_by_substr(self.window_substr)
         self._sct = mss.mss()
 
     def _refresh_hwnd(self):
-        if self.hwnd is None or not _is_window_visible(self.hwnd):
+        # Sólo reintenta si no tenemos HWND válido/visible
+        if (
+            self.hwnd is None
+            or not _is_window_visible(self.hwnd)
+            or _is_window_minimized(self.hwnd)
+        ):
             self.hwnd = find_window_by_substr(self.window_substr)
 
     def grab_client(self) -> Tuple[np.ndarray, int, int]:
@@ -97,14 +148,11 @@ class WindowCapture:
         """
         self._refresh_hwnd()
         if not self.hwnd:
-            # Fallback: pantalla completa primaria (evita crash)
-            mon = self._sct.monitors[1]
-            shot = self._sct.grab(mon)
-            frame = np.frombuffer(shot.rgb, dtype=np.uint8).reshape(
-                shot.height, shot.width, 3
+            # <-- bug fix: usar self.window_substr (antes decía self.substr)
+            raise RuntimeError(
+                f"No se encontró ventana con substring={self.window_substr!r}. "
+                "Prueba con un substring más específico (p. ej. nombre del emulador + juego)."
             )
-            frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-            return frame_bgr, int(shot.width), int(shot.height)
 
         L, T, R, B = get_client_rect_screen(self.hwnd)
         w = max(1, R - L)

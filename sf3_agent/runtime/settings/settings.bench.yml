@@ -1,0 +1,24 @@
+profile: bench
+video:
+  source: window
+  target_window_title: "Street Fighter III 3rd Strike"
+  fps_target: 60
+
+detector:
+  backend: yolov8
+  model_path: "C:\\Users\\Usuario\\Documents\\Programacion\\YOLO\\runs_v7\\train19\\weights\\best.pt"
+  img_size: 384
+  conf_thr: 0.35
+  iou_thr: 0.45
+  max_det: 64
+
+policy:
+  kind: scripted
+  catalog_name: "P1"
+
+telemetry:
+  enabled: true
+  log_each_n_frames: 1
+
+renderer:
+  enabled: false

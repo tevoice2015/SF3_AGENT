@@ -1,0 +1,6 @@
+profile: prod
+telemetry:
+  enabled: true
+  log_each_n_frames: 300
+recorder:
+  enabled: true

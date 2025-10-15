@@ -1,0 +1,44 @@
+# Perfil DEV local — overrides sobre defaults.yml
+profile: dev
+
+video:
+  # Subcadena del título de la ventana a capturar (Fightcade / FBNeo / MAME, etc.)
+  target_window_title: "Street Fighter III 3rd Strike"
+  # Opcional: si usas bordes/escalares, puedes fijar resolución real capturada
+  # capture_width:  640
+  # capture_height: 480
+
+detector:
+  backend: yolov8         # "mock" o "yolov8"
+  model: "C:\\Users\\Usuario\\Documents\\Programacion\\YOLO\\runs_v7\\train19\\weights\\best.pt"
+  device: 0               # GPU 0
+  imgsz: 384
+  conf: 0.25
+  iou: 0.50
+  half: true              # FP16 si tu GPU lo soporta
+
+tracker:
+  identity:
+    hard_anchor_min_samples: 4
+    swap_guard: true
+  projectiles:
+    enabled: true
+
+renderer:
+  enabled: true           # Habilita ventana “SF3 Debug” propia del renderer
+
+render:
+  debug_overlay: true
+  save_png_every_n: 0     # 0 = no guardar; pon 30 para 1 captura cada 30 frames
+  show_policy_action: true
+
+input:
+  backend: win32  # "win32" o "dxvk" o "mock"
+
+policy:
+  name: scripted          # "scripted" | "ml" | "scripted_mod"
+  iam: P1                 # P1 o P2
+
+logging:
+  python_unbuffered_hint: true
+  level: INFO
