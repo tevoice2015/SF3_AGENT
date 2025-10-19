@@ -4,3 +4,31 @@ telemetry:
   log_each_n_frames: 300
 recorder:
   enabled: true
+
+identity_backend: legacy
+
+input:
+  backend: win32
+  rate_limit_cmds_per_sec: 120
+
+identity:
+  anchor_samples_min: 6
+  anchor_samples_max: 12
+  anchor_min_conf: 0.55
+  anchor_max_iou: 0.12
+  jump_thresh: 0.05
+  u_delta: 0.22
+  color_part_weights: [0.5, 0.3, 0.2]
+  id_w_color: 0.7
+  id_w_shape: 0.3
+  id_cooldown_frames: 6
+  missing_part_penalty: 0.15
+  strict_policy: infinite
+  side_bias: 0.05
+
+round_gate:
+  luma_thr: 6
+  ratio_thr: 0.9
+  min_frames: 30
+  warmup_frames: 10
+  first_round_hud_optional: true

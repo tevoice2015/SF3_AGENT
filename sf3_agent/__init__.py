@@ -1,4 +1,3 @@
-# __init__.py
-from .common.debug import dbg, DBG
+﻿from sf3_agent.common.debug import dbg, Debug, DBG
 
-__all__ = ["dbg", "DBG"]
+__all__ = ["dbg", "Debug", "DBG"]

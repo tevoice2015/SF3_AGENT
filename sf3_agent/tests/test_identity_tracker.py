@@ -1,6 +1,7 @@
 import numpy as np
 
-from sf3_agent.runtime.tracker import IdentityTracker
+from sf3_agent.domain import Det
+from sf3_agent.runtime.tracking import IdentityTracker
 
 FRAME_H = 160
 FRAME_W = 256
@@ -47,30 +48,46 @@ def _make_frame(
     return frame
 
 
+def _xywh_to_xyxy(bb: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    x, y, w, h = bb
+    return (x, y, x + w, y + h)
+
+
 def test_identity_tracker_reanchors_after_uncertainty() -> None:
     tracker = IdentityTracker()
     tracker.set_perspective(True)
 
     detections = [
-        {"bb": LEFT_BB, "conf": 0.99, "cls": "fighter", "cls_id": 0},
-        {"bb": RIGHT_BB, "conf": 0.98, "cls": "fighter", "cls_id": 0},
+        Det(id=None, cls="fighter", xyxy=_xywh_to_xyxy(LEFT_BB), conf=0.99),
+        Det(id=None, cls="fighter", xyxy=_xywh_to_xyxy(RIGHT_BB), conf=0.98),
     ]
 
     frame_original = _make_frame(SELF_COLORS, OPP_COLORS)
-    for _ in range(tracker.cfg.anchor_samples_min):
-        tracker.update(frame_original, detections, None, None)
+    for idx in range(tracker.cfg.anchor_samples_min):
+        tracker.set_frame(frame_original)
+        tracker.step(idx, detections)
 
     assert tracker.inited is True
-    tracker.update(frame_original, detections, None, None)
+    tracker.set_frame(frame_original)
+    tracker.step(tracker.cfg.anchor_samples_min + 1, detections)
     assert tracker.last_trace.get("decision") in {"keep", "freeze", "pending"}
     assert tracker.bb_p1 == LEFT_BB
 
     frame_swapped = _make_frame(OPP_COLORS, SELF_COLORS)
-    for _ in range(tracker.cfg.reanchor_trigger_frames):
-        tracker.update(frame_swapped, detections, None, None)
+    snapshot = None
+    for offset in range(tracker.cfg.reanchor_trigger_frames):
+        frame_idx = tracker.cfg.anchor_samples_min + 2 + offset
+        tracker.set_frame(frame_swapped)
+        snapshot = tracker.step(frame_idx, detections)
 
     trace = tracker.last_trace
     assert trace.get("decision") == "switch" or trace.get("switch_count", 0) >= 1
     assert tracker.bb_p1 == RIGHT_BB
     assert trace.get("switch_count") == 1
     assert trace.get("uncertain_streak") == 0
+
+    assert snapshot is not None
+    tracks_by_cls = {track.cls: track for track in snapshot.tracks}
+    assert "p1" in tracks_by_cls and "p2" in tracks_by_cls
+    p1_xyxy = tracks_by_cls["p1"].xyxy
+    assert p1_xyxy == _xywh_to_xyxy(tracker.bb_p1)

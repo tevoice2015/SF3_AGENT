@@ -32,6 +32,10 @@ from typing import Dict, List
 import cv2
 
 from sf3_agent.runtime.input_io import InputIO, FrameClock
+from sf3_agent.runtime.input_backend import build_input_backend, MockInputBackend
+from sf3_agent.runtime.rate_limiter import CommandRateLimiter
+from sf3_agent.runtime.settings.loader import load_settings
+from sf3_agent.runtime.di import build_input
 from sf3_agent.testing.scripted_scenario import ScriptedScenarioBuilder
 from sf3_agent.policy.actions import (
     resolve_action_sequence,
@@ -121,9 +125,37 @@ def main():
     _ensure_dir(img_dir)
     ann_fh = ann_file.open("a", encoding="utf-8")
 
+    cfg = load_settings()
+    input_component = build_input(cfg)
+    backend_kind = input_component.get("backend", "win32")
+    default_keywords = input_component.get("window_keywords") or []
+    wnd_keywords = [args.window_substr] if args.window_substr else default_keywords
+    rate_limit = int(input_component.get("rate_limit") or 0)
+
+    def _make_controller():
+        backend = None
+        try:
+            backend = build_input_backend(
+                kind=backend_kind, window_keywords=wnd_keywords
+            )
+        except ImportError:
+            backend = input_component.get("backend_instance")
+            if backend is None and backend_kind.lower() != "mock":
+                backend = MockInputBackend()
+        except Exception:
+            backend = input_component.get("backend_instance")
+        limiter = CommandRateLimiter(rate_limit) if rate_limit > 0 else None
+        return InputIO(
+            window_keywords=wnd_keywords,
+            backend=backend,
+            backend_kind=backend_kind,
+            rate_limiter=limiter,
+            rate_limit_cmds_per_sec=None if limiter else rate_limit,
+        )
+
     # Controladores por jugador con keymaps separados
-    p1 = InputIO(window_keywords=[args.window_substr])
-    p2 = InputIO(window_keywords=[args.window_substr])
+    p1 = _make_controller()
+    p2 = _make_controller()
     for io in (p1, p2):
         io.focus_window()
 

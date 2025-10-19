@@ -15,6 +15,8 @@ import mss
 import numpy as np
 import cv2
 
+from sf3_agent.ports.vision import FrameCapture, Detector
+
 # -------------------------------------------------------------
 # Utilidades Win32
 # -------------------------------------------------------------
@@ -42,8 +44,8 @@ def _get_window_rect(hwnd: int) -> Tuple[int, int, int, int]:
 
 def _window_area(hwnd: int) -> int:
     try:
-        l, t, r, b = _get_window_rect(hwnd)
-        return max(0, r - l) * max(0, b - t)
+        left, top, right, bottom = _get_window_rect(hwnd)
+        return max(0, right - left) * max(0, bottom - top)
     except Exception:
         return 0
 
@@ -123,7 +125,7 @@ def rect_to_bb(x1, y1, x2, y2) -> Tuple[int, int, int, int]:
 # -------------------------------------------------------------
 # Captura de ventana
 # -------------------------------------------------------------
-class WindowCapture:
+class WindowCapture(FrameCapture):
     """
     Captura el *cliente* de la ventana (sin marcos). Devuelve BGR np.ndarray y tamaño nativo.
     """
@@ -167,7 +169,7 @@ class WindowCapture:
 # -------------------------------------------------------------
 # Detector YOLO (Ultralytics)
 # -------------------------------------------------------------
-class YOLODetector:
+class YOLODetector(Detector):
     """
     Envoltorio de Ultralytics YOLO.
     - model_path: ruta al .pt

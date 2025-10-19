@@ -1,4 +1,7 @@
 profile: bench_debug
+identity_backend: legacy
+paths:
+  pipeline_log_path: runs/logs/pipeline.jsonl
 
 video:
   target_window_title: "Street Fighter III 3rd Strike"   # ajusta al substring real de tu ventana
@@ -10,6 +13,7 @@ detector:
 policy:
   kind: scripted
   catalog_name: "P1"
+  features: ml_flat
 
 renderer:
   enabled: true              # ← imprescindible para que debug_flag sea True sin --debug
@@ -21,3 +25,7 @@ renderer:
     show_hud: true
     show_fps: true
     show_latency: true
+
+input:
+  backend: win32
+  rate_limit_cmds_per_sec: 120

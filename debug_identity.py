@@ -1,6 +1,8 @@
 from pathlib import Path
+
+from sf3_agent.domain import Det
 from sf3_agent.testing.detection_tracking_evaluation import AnnotationDataset
-from sf3_agent.runtime.tracker import IdentityTracker, hs_hist_from_roi_bgr
+from sf3_agent.runtime.tracking import IdentityTracker, hs_hist_from_roi_bgr
 from sf3_agent.runtime.main_loop import LoopConfig
 
 root = Path("captures")
@@ -27,10 +29,21 @@ for idx, frame in enumerate(ds):
     gt_order = []
     for fighter in frame.fighters:
         bb = tuple(int(v) for v in fighter.bbox)
-        dets.append({"bb": bb, "conf": 0.99, "cls": "fighter", "cls_id": 0})
+        x, y, w, h = bb
+        dets.append(
+            Det(
+                id=None,
+                cls="fighter",
+                xyxy=(x, y, x + w, y + h),
+                conf=0.99,
+            )
+        )
         gt_order.append(fighter.identity)
-    dets.sort(key=lambda d: d["bb"][0])
-    bb_p1, bb_p2, inited = tracker.update(img, dets, face_p1, face_p2)
+    dets.sort(key=lambda d: d.xyxy[0])
+    tracker.set_frame(img)
+    tracker.set_face_histograms(face_p1, face_p2)
+    tracker.step(frame.frame_index, dets)
+    bb_p1, bb_p2, inited = tracker.bb_p1, tracker.bb_p2, tracker.inited
     trace = tracker.last_trace
     # print(idx, frame.frame_index, gt_order, [d['bb'] for d in dets],
     #   (bb_p1, bb_p2, inited), trace.get('decision'),

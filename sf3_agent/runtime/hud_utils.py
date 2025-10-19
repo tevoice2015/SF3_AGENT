@@ -15,6 +15,7 @@ runtime modular moderno.
 from typing import Iterable, Tuple, List
 import numpy as np
 import cv2
+from collections import deque
 
 HSVRange = Tuple[np.ndarray, np.ndarray]  # (lo, hi) como np.uint8
 
@@ -63,3 +64,35 @@ def mtr_gain_recent(hist: List[Tuple[float, float]], window_frames: int = 10) ->
     current = window[-1][1]
     gain = current - prev_min
     return max(0.0, float(gain))
+
+
+class LocalMeterStabilizer:
+    """Suaviza el % del meter y tolera blanks momentáneos en la barra."""
+
+    def __init__(
+        self, window: int = 7, blank_grace: int = 6, min_cols_frac: float = 0.06
+    ):
+        self.hist = deque(maxlen=window)
+        self.last_valid = 0.0
+        self.blank = 0
+        self.blank_grace = blank_grace
+        self.min_cols_frac = min_cols_frac
+
+    def update(self, value: float, presence: Tuple[int, int, int]) -> float:
+        onpx, cols_full, w = presence
+        min_cols = max(3, int(self.min_cols_frac * max(1, w)))
+        if cols_full < min_cols:
+            self.blank += 1
+            if self.blank <= self.blank_grace:
+                return self.last_valid
+            self.last_valid = max(0.0, self.last_valid - 5.0)
+            return self.last_valid
+        self.blank = 0
+        self.hist.append(float(value))
+        sm = float(np.median(self.hist))
+        if sm > 96.0 and self.last_valid > 90.0:
+            sm = 100.0
+        if sm < 2.0 and self.last_valid < 4.0:
+            sm = 0.0
+        self.last_valid = sm
+        return sm

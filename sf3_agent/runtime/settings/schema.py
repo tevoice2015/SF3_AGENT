@@ -1,5 +1,6 @@
-from pydantic import BaseModel, field_validator, ConfigDict
-from typing import Literal, Optional
+from typing import Literal, Optional, Tuple
+
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class DeviceCfg(BaseModel):
@@ -35,9 +36,26 @@ class TrackerCfg(BaseModel):
     match_iou_thr: float = 0.3
 
 
+class HUDRange(BaseModel):
+    lo: Tuple[int, int, int]
+    hi: Tuple[int, int, int]
+
+
 class HUDCfg(BaseModel):
     mode: Literal["ocr", "template", "mock"] = "template"
     expect_timer_fps: int = 60
+    portrait_p1: Tuple[int, int, int, int] = (5, 42, 34, 45)
+    portrait_p2: Tuple[int, int, int, int] = (348, 42, 377, 45)
+    roi_hp_p1: Tuple[int, int, int, int] = (8, 17, 168, 22)
+    roi_hp_p2: Tuple[int, int, int, int] = (216, 17, 376, 22)
+    roi_meter_p1: Tuple[int, int, int, int] = (47, 212, 160, 215)
+    roi_meter_p2: Tuple[int, int, int, int] = (223, 212, 335, 215)
+    roi_meter_digit_p1: Tuple[int, int, int, int] = (22, 202, 32, 215)
+    roi_meter_digit_p2: Tuple[int, int, int, int] = (350, 202, 361, 215)
+    hsv_meter_ranges: Tuple[Tuple[Tuple[int, int, int], Tuple[int, int, int]], ...] = (
+        ((82, 70, 100), (110, 255, 255)),
+    )
+    thresh_meter_fraction: float = 0.15
 
 
 class PolicyCfg(BaseModel):
@@ -92,10 +110,36 @@ class PathsCfg(BaseModel):
     models_dir: str = "models/"
     data_dir: str = "data/"
     logs_dir: str = "runs/logs"
+    pipeline_log_path: Optional[str] = None
+
+
+class IdentityCfg(BaseModel):
+    anchor_samples_min: int = 6
+    anchor_samples_max: int = 12
+    anchor_min_conf: float = 0.55
+    anchor_max_iou: float = 0.12
+    jump_thresh: float = 0.05
+    u_delta: float = 0.22
+    color_part_weights: Tuple[float, float, float] = (0.5, 0.3, 0.2)
+    id_w_color: float = 0.7
+    id_w_shape: float = 0.3
+    id_cooldown_frames: int = 6
+    missing_part_penalty: float = 0.15
+    strict_policy: Literal["infinite", "penalty"] = "infinite"
+    side_bias: float = 0.05
+
+
+class RoundGateCfg(BaseModel):
+    luma_thr: float = 6.0
+    ratio_thr: float = 0.9
+    min_frames: int = 30
+    warmup_frames: int = 10
+    first_round_hud_optional: bool = True
 
 
 class AppSettings(BaseModel):
     profile: Literal["dev", "bench", "bench_debug", "prod"] = "dev"
+    identity_backend: Literal["legacy", "v2", "v2_shadow"] = "legacy"
     device: DeviceCfg = DeviceCfg()
     seed: SeedCfg = SeedCfg()
     video: VideoCfg = VideoCfg()
@@ -109,6 +153,8 @@ class AppSettings(BaseModel):
     telemetry: TelemetryCfg = TelemetryCfg()
     recorder: RecorderCfg = RecorderCfg()
     paths: PathsCfg = PathsCfg()
+    identity: IdentityCfg = IdentityCfg()
+    round_gate: RoundGateCfg = RoundGateCfg()
 
     model_config = ConfigDict(frozen=True)
 
@@ -117,3 +163,7 @@ class AppSettings(BaseModel):
     def _fps_bounds(cls, v: VideoCfg) -> VideoCfg:
         assert 30 <= v.fps_target <= 240, "fps_target fuera de rango [30,240]"
         return v
+
+    pipeline_log_path: Optional[str] = None
+    pipeline_log_path: Optional[str] = None
+    pipeline_log_path: Optional[str] = None

@@ -1,55 +1,95 @@
 profile: dev
-
+identity_backend: legacy
 device:
   use_cuda: true
   cuda_device: 0
 seed:
   global_seed: 123
   torch_deterministic: true
-
 video:
   source: window
-  target_window_title: "Street Fighter III 3rd Strike"
+  target_window_title: Street Fighter III 3rd Strike
   fps_target: 60
   width: 640
   height: 480
-
 detector:
   backend: yolov8
   img_size: 384
   conf_thr: 0.35
   iou_thr: 0.45
   max_det: 64
-
 tracker:
   algo: identity
   max_age: 10
   match_iou_thr: 0.3
-
 hud:
   mode: template
   expect_timer_fps: 60
-
+  portrait_p1:
+  - 5
+  - 42
+  - 34
+  - 45
+  portrait_p2:
+  - 348
+  - 42
+  - 377
+  - 45
+  roi_hp_p1:
+  - 8
+  - 17
+  - 168
+  - 22
+  roi_hp_p2:
+  - 216
+  - 17
+  - 376
+  - 22
+  roi_meter_p1:
+  - 47
+  - 212
+  - 160
+  - 215
+  roi_meter_p2:
+  - 223
+  - 212
+  - 335
+  - 215
+  roi_meter_digit_p1:
+  - 22
+  - 202
+  - 32
+  - 215
+  roi_meter_digit_p2:
+  - 350
+  - 202
+  - 361
+  - 215
+  hsv_meter_ranges:
+  - - - 82
+      - 70
+      - 100
+    - - 110
+      - 255
+      - 255
+  thresh_meter_fraction: 0.15
 policy:
   kind: scripted
   device: cuda
-  catalog_name: "P1"
-
+  catalog_name: P1
 scheduler:
   k_delay_frames: 2
   pulse_ms_min_btn: 20
   pulse_ms_min_dir: 30
   gap_ms_dir: 12
   gap_ms_btn: 12
-
 input:
   backend: win32
   rate_limit_cmds_per_sec: 120
-
 renderer:
   enabled: false
   mode: debug
-  window_title: "SF3 Agent Overlay"
+  window_title: SF3 Agent Overlay
   overlay:
     show_bboxes: true
     show_tracks: true
@@ -57,17 +97,37 @@ renderer:
     show_fps: true
     show_latency: true
     show_inputs: false
-
 telemetry:
   enabled: true
   log_each_n_frames: 60
-
 recorder:
   enabled: false
-  out_dir: "runs/episodes"
+  out_dir: runs/episodes
   format: jsonl
-
 paths:
-  models_dir: "models/"
-  data_dir: "data/"
-  logs_dir: "runs/logs"
+  models_dir: models/
+  data_dir: data/
+  logs_dir: runs/logs
+identity:
+  anchor_samples_min: 6
+  anchor_samples_max: 12
+  anchor_min_conf: 0.55
+  anchor_max_iou: 0.12
+  jump_thresh: 0.05
+  u_delta: 0.22
+  color_part_weights:
+  - 0.5
+  - 0.3
+  - 0.2
+  id_w_color: 0.7
+  id_w_shape: 0.3
+  id_cooldown_frames: 6
+  missing_part_penalty: 0.15
+  strict_policy: infinite
+  side_bias: 0.05
+round_gate:
+  luma_thr: 6
+  ratio_thr: 0.9
+  min_frames: 30
+  warmup_frames: 10
+  first_round_hud_optional: true

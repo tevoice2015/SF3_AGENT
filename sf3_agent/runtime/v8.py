@@ -2,24 +2,25 @@
 import argparse
 import time
 import os
-import numpy as np
-from collections import deque
 
-from sf3_agent.runtime.vision_provider import WindowCapture
-from sf3_agent.runtime.vision_provider_legacy_adapter import LegacyVisionProviderAdapter
 from sf3_agent.runtime.detector.registry import build_detector_backend
-from sf3_agent.runtime.tracker import IdentityTracker, hs_hist_from_roi_bgr
-from sf3_agent.runtime.projectile_tracker import ProjectileTracker
 from sf3_agent.runtime.main_loop import LoopConfig, run_loop
-from sf3_agent.runtime.renderer_debug import DebugRenderer
 from sf3_agent.runtime.input_io import InputIO
 from sf3_agent.runtime.settings.loader import load_settings
 from sf3_agent.runtime.di import build_all
-from sf3_agent.policy import get_policy
+from sf3_agent.runtime.policy_factory import (
+    build_policy_backend,
+    PolicyConfigOverrides,
+)
+from sf3_agent.runtime.vision_provider_legacy_adapter import (
+    LegacyVisionProviderAdapter,
+)
+from sf3_agent.runtime.tracking import hs_hist_from_roi_bgr
 from sf3_agent.common.metrics import MetricsManager
 from sf3_agent import dbg
 
 # HUD parsers/constantes
+from sf3_agent.runtime.hud_utils import LocalMeterStabilizer
 from sf3_agent.runtime.hud_parser import (
     ROI_HP_P1,
     ROI_HP_P2,
@@ -33,36 +34,6 @@ from sf3_agent.runtime.hud_parser import (
     HSV_METER_RANGES,
     THRESH_METER_FRACTION,
 )
-
-
-class LocalMeterStabilizer:
-    """Estabilizador local del meter, retrocompatible con firmas previas."""
-
-    def __init__(self, window=7, blank_grace=6, min_cols_frac=0.06):
-        self.hist = deque(maxlen=window)
-        self.last_valid = 0.0
-        self.blank = 0
-        self.blank_grace = blank_grace
-        self.min_cols_frac = min_cols_frac
-
-    def update(self, value, presence):
-        onpx, cols_full, w = presence
-        min_cols = max(3, int(self.min_cols_frac * max(1, w)))
-        if cols_full < min_cols:
-            self.blank += 1
-            if self.blank <= self.blank_grace:
-                return self.last_valid
-            self.last_valid = max(0.0, self.last_valid - 5.0)
-            return self.last_valid
-        self.blank = 0
-        self.hist.append(float(value))
-        sm = float(np.median(self.hist))
-        if sm > 96.0 and self.last_valid > 90.0:
-            sm = 100.0
-        if sm < 2.0 and self.last_valid < 4.0:
-            sm = 0.0
-        self.last_valid = sm
-        return sm
 
 
 def main():
@@ -127,7 +98,7 @@ def main():
         "--policy",
         choices=["scripted", "ml", "scripted_mod"],
         default=None,
-        help="Selecciona policy (fallback a settings)",
+        help="Selecciona backend de policy (scripted|ml); fallback a settings",
     )
     ap.add_argument(
         "--hit-thresh",
@@ -175,6 +146,18 @@ def main():
 
     settings = load_settings(profile=args.profile, cli_sets=args.sets)
     components = build_all(settings)
+    catalog_name = (settings.policy.catalog_name or "").strip().upper()
+    base_kind = settings.policy.kind or "scripted"
+    base_cooldown = getattr(settings.policy, "cooldown_ms", args.cooldown_ms)
+    desired_i_am_p1 = args.iam.upper() == "P1"
+    overrides = PolicyConfigOverrides(
+        kind=args.policy if args.policy else None,
+        cooldown_ms=args.cooldown_ms,
+        i_am_p1=desired_i_am_p1,
+    )
+    policy_backend = None
+    controller_adapter = None
+    io_backend = None
 
     debug_flag = bool(
         args.debug or (settings.renderer.enabled and settings.renderer.mode != "none")
@@ -198,33 +181,46 @@ def main():
             hint="set PYTHONUNBUFFERED=1 y usar python -u -m sf3_agent.runtime.v8 ...",
         )
 
-    metrics = MetricsManager(app="sf3-v8", run_id=time.strftime("%Y%m%d-%H%M%S"))
+    metrics = components.get("telemetry")
+    if metrics is None and settings.telemetry.enabled:
+        metrics = MetricsManager(app="sf3-v8", run_id=time.strftime("%Y%m%d-%H%M%S"))
 
     window_title = args.window_substr or settings.video.target_window_title
     window_substr = (window_title or "Street Fighter III 3rd Strike").strip()
     if not window_substr:
         window_substr = "Street Fighter III 3rd Strike"
 
+    hud_bundle = components.get("hud") or {}
+    hud_config = hud_bundle.get("config") or {}
+
     loop_cfg = LoopConfig(
         base_w=384,
         base_h=224,
         window_substr=window_substr,
-        portrait_p1=(5, 42, 34, 45),
-        portrait_p2=(348, 42, 377, 45),
-        roi_hp_p1=ROI_HP_P1,
-        roi_hp_p2=ROI_HP_P2,
-        roi_meter_p1=ROI_METER_P1,
-        roi_meter_p2=ROI_METER_P2,
-        roi_meter_digit_p1=ROI_METER_DIGIT_P1,
-        roi_meter_digit_p2=ROI_METER_DIGIT_P2,
-        hsv_meter_ranges=HSV_METER_RANGES,
-        thresh_meter_fraction=THRESH_METER_FRACTION,
+        portrait_p1=hud_config.get("portrait_p1", (5, 42, 34, 45)),
+        portrait_p2=hud_config.get("portrait_p2", (348, 42, 377, 45)),
+        roi_hp_p1=hud_config.get("roi_hp_p1", ROI_HP_P1),
+        roi_hp_p2=hud_config.get("roi_hp_p2", ROI_HP_P2),
+        roi_meter_p1=hud_config.get("roi_meter_p1", ROI_METER_P1),
+        roi_meter_p2=hud_config.get("roi_meter_p2", ROI_METER_P2),
+        roi_meter_digit_p1=hud_config.get("roi_meter_digit_p1", ROI_METER_DIGIT_P1),
+        roi_meter_digit_p2=hud_config.get("roi_meter_digit_p2", ROI_METER_DIGIT_P2),
+        hsv_meter_ranges=hud_config.get("hsv_meter_ranges", HSV_METER_RANGES),
+        thresh_meter_fraction=hud_config.get(
+            "thresh_meter_fraction", THRESH_METER_FRACTION
+        ),
         hit_thresh=args.hit_thresh,
         hit_window=args.hit_window,
         debug=debug_flag,
     )
 
-    wc = WindowCapture(loop_cfg.window_substr)
+    capture = components.get("capture")
+    if capture is None:
+        from sf3_agent.runtime.vision_provider import WindowCapture
+
+        capture = WindowCapture(loop_cfg.window_substr)
+
+    detector_backend = components.get("detector")
 
     detector_backend_name = (args.det_backend or settings.detector.backend).lower()
     detector_model_path = (
@@ -257,7 +253,7 @@ def main():
     )
 
     detector_backend = components.get("detector")
-    if detector_backend is None or override_detector:
+    if override_detector or detector_backend is None:
         if detector_backend_name == "yolov8" and not detector_model_path:
             raise ValueError(
                 "Se requiere --model o detector.model_path para backend yolov8"
@@ -273,79 +269,102 @@ def main():
             cuda_device=settings.device.cuda_device,
             half=half_flag,
         )
+        if not hasattr(detector_backend, "detect") or not hasattr(
+            detector_backend, "detect_all"
+        ):
+            detector_backend = LegacyVisionProviderAdapter(detector_backend)
 
-    detector = LegacyVisionProviderAdapter(detector_backend)
+    detector = detector_backend
     try:
         dbg.info("model.names", names=detector.class_names)
     except Exception:
         dbg.warn("no se pudo imprimir model.names")
 
-    tracker = IdentityTracker()
-    proj_tracker = ProjectileTracker()
+    tracker = components.get("tracker")
+    tracker_shadow = components.get("tracker_shadow")
+    proj_tracker = components.get("projectile_tracker")
 
     if args.play:
-        io = InputIO(
+        input_component = components.get("input") or {}
+        backend_kind = getattr(settings.input, "backend", "win32")
+        rate_limit = getattr(settings.input, "rate_limit_cmds_per_sec", None)
+        backend_instance = None
+        rate_limiter_instance = None
+        if isinstance(input_component, dict):
+            backend_kind = input_component.get("backend", backend_kind)
+            rate_limit = input_component.get("rate_limit", rate_limit)
+            backend_instance = input_component.get("backend_instance")
+            rate_limiter_instance = input_component.get("rate_limiter")
+        io_backend = InputIO(
             default_inter_step_ms=args.interstep_ms,
             window_keywords=[loop_cfg.window_substr],
+            backend=backend_instance,
+            backend_kind=backend_kind,
+            rate_limiter=rate_limiter_instance,
+            rate_limit_cmds_per_sec=(
+                None if rate_limiter_instance is not None else rate_limit
+            ),
         )
-        if not io.focus_window():
+        if not io_backend.focus_window():
             dbg.warn("window.focus_failed", substr=loop_cfg.window_substr)
 
         clock = components.get("clock")
         fps_target = getattr(clock, "target_fps", None)
-        io.enable_frame_clock(fps=fps_target or 59.94)
+        io_backend.enable_frame_clock(fps=fps_target or 59.94)
 
-        io.set_atomic_default(True, 1, 0)
+        io_backend.set_atomic_default(True, 1, 0)
 
-        policy_kind = args.policy or settings.policy.kind or "scripted"
-        policy = get_policy(
-            policy_kind,
-            io,
-            cooldown_ms=args.cooldown_ms,
-            i_am_p1=(args.iam.upper() == "P1"),
-        )
-        dbg.info("policy.selected", selected=policy_kind, cls=policy.__class__.__name__)
-    else:
-        io = None
-        policy = None
+    policy_backend = build_policy_backend(
+        base_kind=base_kind,
+        catalog_name=catalog_name,
+        default_cooldown_ms=base_cooldown,
+        default_i_am_p1=(catalog_name != "P2"),
+        overrides=overrides,
+        io_backend=io_backend,
+    )
+    controller_adapter = policy_backend.get_controller()
+    dbg.info(
+        "policy.selected",
+        selected=overrides.kind or base_kind,
+        cls=policy_backend.policy.__class__.__name__,
+    )
 
-    hud_compute = {
+    hud_bundle = components.get("hud") or {}
+    hud_compute = hud_bundle.get("compute") or {
         "health": compute_health_from_roi,
         "meter": compute_meter_from_roi,
         "stock_ge1": meter_stock_ge1_from_digit_hybrid,
     }
-    hud_stabilizers = {
+    hud_stabilizers = hud_bundle.get("stabilizers") or {
         "p1": LocalMeterStabilizer(window=7, blank_grace=6, min_cols_frac=0.06),
         "p2": LocalMeterStabilizer(window=7, blank_grace=6, min_cols_frac=0.06),
     }
 
     renderer = components.get("renderer")
-    if debug_flag and renderer is None:
-        renderer = DebugRenderer(HSV_METER_RANGES, THRESH_METER_FRACTION)
-    if not debug_flag:
-        renderer = None
 
     try:
         run_loop(
-            capture=wc,
+            capture=capture,
             i_am_p1=(args.iam.upper() == "P1"),
             detector=detector,
             tracker=tracker,
+            tracker_shadow=tracker_shadow,
             hud_compute=hud_compute,
             hud_stabilizers=hud_stabilizers,
             face_hist_from_roi_bgr=hs_hist_from_roi_bgr,
-            policy=policy,
-            io=io,
+            policy_backend=policy_backend,
+            io=controller_adapter,
             renderer=renderer,
             metrics=metrics,
             projectile_tracker=proj_tracker,
             cfg=loop_cfg,
         )
     finally:
-        try:
-            metrics.dump()
-        except Exception:
-            pass
+        if metrics is not None:
+            try:
+                metrics.dump()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

@@ -4,31 +4,26 @@ import pytest
 from sf3_agent.runtime import input_io
 from sf3_agent.runtime.game_state import (
     HUDSnapshot,
-    TrackingSnapshot,
+    IdentityRuntimeState,
     DetectionSnapshot,
     GameState,
 )
 
 
-class DummyWindowTarget:
-    def __init__(self, keywords, *, active=True, refresh_result=True):
-        self.keywords = tuple(keywords)
-        self.active = active
-        self.refresh_result = refresh_result
-        self.refresh_calls = 0
-
-    def is_active(self) -> bool:
-        return self.active
-
-    def refresh(self):
-        self.refresh_calls += 1
-        self.active = self.refresh_result
-        return self.active
-
-
 class DummyBackend:
     def __init__(self):
         self.actions: list[tuple[str, str]] = []
+        self.active = True
+        self.ensure_calls = 0
+        self.focus_calls = 0
+
+    def ensure_ready(self) -> bool:
+        self.ensure_calls += 1
+        return self.active
+
+    def focus(self) -> bool:
+        self.focus_calls += 1
+        return self.active
 
     def press(self, key: str) -> None:
         self.actions.append(("press", key))
@@ -51,25 +46,12 @@ class TimeStub:
 @pytest.fixture()
 def io_env(monkeypatch):
     backend = DummyBackend()
-
-    def backend_factory():
-        return backend
-
-    windows: list[DummyWindowTarget] = []
-
-    def window_factory(keywords):
-        win = DummyWindowTarget(keywords)
-        windows.append(win)
-        return win
-
     time_stub = TimeStub()
-    monkeypatch.setattr(input_io, "WindowTarget", window_factory)
-    monkeypatch.setattr(input_io, "KeyBackend", backend_factory)
     monkeypatch.setattr(input_io, "time", time_stub)
     monkeypatch.setattr(input_io, "_sleep_ms", lambda ms: None)
 
-    io = input_io.InputIO()
-    return io, backend, windows[0], time_stub
+    io = input_io.InputIO(backend=backend)
+    return io, backend, time_stub
 
 
 def make_game_state(*, hit_p2: bool) -> GameState:
@@ -91,7 +73,7 @@ def make_game_state(*, hit_p2: bool) -> GameState:
         recent_hit_on_p1=False,
         recent_hit_on_p2=hit_p2,
     )
-    tracking = TrackingSnapshot(
+    tracking = IdentityRuntimeState(
         bbox_p1=None,
         bbox_p2=None,
         cxcywh_p1=None,
@@ -112,33 +94,31 @@ def make_game_state(*, hit_p2: bool) -> GameState:
     )
 
 
-def test_press_one_respects_window(monkeypatch, io_env):
-    io, backend, window, _ = io_env
+def test_press_one_respects_window(io_env):
+    io, backend, _ = io_env
     backend.actions.clear()
-    window.active = True
+    backend.active = True
     io._press_one("a")
     io._release_one("a")
     assert backend.actions == [("press", "a"), ("release", "a")]
 
     backend.actions.clear()
-    window.active = False
-    window.refresh_result = False
+    backend.active = False
     io._press_one("b")
     assert backend.actions == []
-    assert window.refresh_calls == 1
+    assert backend.ensure_calls >= 1
 
 
-def test_is_target_active_refreshes(monkeypatch, io_env):
-    io, _, window, _ = io_env
-    window.active = False
-    window.refresh_result = True
+def test_is_target_active_uses_backend(io_env):
+    io, backend, _ = io_env
+    backend.active = False
+    assert io._is_target_active() is False
+    backend.active = True
     assert io._is_target_active() is True
-    assert window.refresh_calls == 1
 
 
 def test_confirm_tick_uses_game_state(monkeypatch, io_env):
-    io, _, window, time_stub = io_env
-    window.active = True
+    io, _, time_stub = io_env
     io._hc_mark = None
     io.game_state = make_game_state(hit_p2=True)
 

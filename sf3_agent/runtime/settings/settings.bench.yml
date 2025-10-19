@@ -22,3 +22,7 @@ telemetry:
 
 renderer:
   enabled: false
+
+input:
+  backend: win32
+  rate_limit_cmds_per_sec: 120

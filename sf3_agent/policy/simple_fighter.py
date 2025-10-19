@@ -1,9 +1,10 @@
 # policy/simple_fighter.py
 from typing import Optional, Tuple, Mapping, Any
 from sf3_agent.policy.base import BasePolicy
+from sf3_agent.policy.context import PolicyContext
 import os
 from sf3_agent.policy.catalog import get_actions
-from sf3_agent.runtime.game_state import GameState, HUDSnapshot
+from sf3_agent.state import GameState, HUDSnapshot
 import sf3_agent.policy.catalog.ryu  # noqa: F401  # registra Ryu
 import sf3_agent.policy.catalog.ken  # noqa: F401  # registra Ken
 import sf3_agent.policy.catalog.chun  # noqa: F401  # registra Chun
@@ -61,15 +62,17 @@ class SimpleFighterPolicy(BasePolicy):
         return False
 
     def _resolve_state_sources(
-        self, state: Optional[object]
+        self, context_or_state: Optional[object]
     ) -> Tuple[Optional[HUDSnapshot], Mapping[str, Any]]:
-        if isinstance(state, GameState):
-            return state.hud, state.telemetry
+        if isinstance(context_or_state, PolicyContext):
+            return context_or_state.hud, context_or_state.telemetry
+        if isinstance(context_or_state, GameState):
+            return context_or_state.hud, context_or_state.telemetry
         gs = getattr(self.io, "game_state", None)
         if isinstance(gs, GameState):
             return gs.hud, gs.telemetry
-        if isinstance(state, Mapping):
-            return None, state
+        if isinstance(context_or_state, Mapping):
+            return None, context_or_state
         return None, {}
 
     def _confirm(
@@ -112,10 +115,15 @@ class SimpleFighterPolicy(BasePolicy):
             return True
         return False
 
-    def step(self, me: BBoxLike, opp: BBoxLike, state: Optional[object] = None) -> None:
+    def step(
+        self,
+        me: BBoxLike,
+        opp: BBoxLike,
+        context: Optional[PolicyContext] = None,
+    ) -> None:
         if not self._cooldown_ok():
             return
-        hud, telemetry = self._resolve_state_sources(state)
+        hud, telemetry = self._resolve_state_sources(context)
         if self._anti_air(me, opp):
             return
         if self._confirm(me, opp, hud, telemetry):

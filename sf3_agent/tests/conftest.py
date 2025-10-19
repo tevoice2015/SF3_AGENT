@@ -15,6 +15,10 @@ if repo_root_str not in sys.path:
     sys.path.insert(0, repo_root_str)
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: tests that run models or take longer")
+
+
 # --- Helpers -----------------------------------------------------------------
 def _str2bool(s: str) -> bool:
     return s.strip().lower() in ("1", "true", "t", "yes", "y", "on")

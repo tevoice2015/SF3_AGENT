@@ -1,4 +1,4 @@
-# policy/catalog/ryu.py
+# policy/catalog/ryu/actions.py
 """
 Catálogo de acciones para Ryu (FBNeo / SF3 3rd Strike).
 Cada acción es (io) -> None.
@@ -7,9 +7,10 @@ Notas de timings:
 - Hadouken (qcf+P): ideal 3~4 ticks por dirección si tu InputIO usa delays por step.
 - Shoryuken (dp+P): forward, down, down-forward + P.
 - Tatsumaki (qcb+K).
-- Super Art (SA1 por ejemplo): qcf, qcf + P (ajustar a tu configuración real).
+- Super Art (SA1 por ejemplo): qcf, qcf + P (ajustar a tu configuraci��n real).
 """
 from typing import Any, Dict, Callable
+
 from sf3_agent.policy.catalog import register_actions
 
 # ---- Botones/dirs estándar (ajusta nombres a tu InputIO) ----

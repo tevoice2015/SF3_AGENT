@@ -4,12 +4,20 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
 from sf3_agent.runtime.hud_utils import hp_drop_recent, mtr_gain_recent
-from sf3_agent.runtime.game_state import HUDSnapshot, GameState
+from sf3_agent.runtime.game_state import GameState, HUDSnapshot
+from sf3_agent.state import (
+    DetectionSnapshot,
+    Det,
+    IdentityRuntimeState,
+    Observation,
+    ProjectileTrackSnapshot,
+    TrackingSnapshot,
+)
 
 
 @dataclass
@@ -159,4 +167,148 @@ def build_game_state(
         detections=detection_snapshot,
         config=cfg,
         extras=extras_proxy,
+    )
+
+
+@dataclass(frozen=True)
+class RuntimeStateBundle:
+    state: GameState
+    observation: Observation
+    detection_snapshot: DetectionSnapshot
+    identity_extras: Dict[str, Any]
+
+
+def _to_cxcywh(
+    bb: Optional[Tuple[int, int, int, int]],
+) -> Optional[Tuple[float, float, float, float]]:
+    if bb is None or len(bb) < 4:
+        return None
+    x, y, w, h = bb
+    return (
+        x + w / 2.0,
+        y + h / 2.0,
+        float(w),
+        float(h),
+    )
+
+
+def build_state_bundle(
+    *,
+    frame_index: int,
+    timestamp: float,
+    base_size: Tuple[int, int],
+    cfg,
+    hud_result: HUDProcessingResult,
+    detection_snapshot: DetectionSnapshot,
+    domain_dets: Sequence[Det],
+    tracking_snapshot: TrackingSnapshot,
+    tracker_bbox_p1: Optional[Tuple[int, int, int, int]],
+    tracker_bbox_p2: Optional[Tuple[int, int, int, int]],
+    tracker_inited: bool,
+    tracker_ready: bool,
+    tracker_palette_locked: bool,
+    identity_trace: Optional[Mapping[str, Any]],
+    projectile_tracks: Sequence[Dict[str, Any]],
+    proj_classes: Iterable[str],
+    shadow_trace_norm: Optional[Dict[str, Any]] = None,
+    shadow_divergence_count: int = 0,
+) -> RuntimeStateBundle:
+    hud_snapshot = hud_result.hud_snapshot
+    projectile_snapshots = tuple(
+        ProjectileTrackSnapshot.from_runtime(t) for t in (projectile_tracks or [])
+    )
+
+    identity_extras: Dict[str, Any] = {}
+    if identity_trace:
+        for key, value in {
+            "id_decision": identity_trace.get("decision"),
+            "id_gap_h0": identity_trace.get("gap_h0"),
+            "id_swap_gap": identity_trace.get("swap_gap"),
+            "id_score_h0": identity_trace.get("score_h0"),
+            "id_score_h1": identity_trace.get("score_h1"),
+            "id_uncertain_streak": identity_trace.get("uncertain_streak"),
+            "id_freeze": identity_trace.get("freeze"),
+            "id_switch_count": identity_trace.get("switch_count"),
+            "id_cooldown_remaining": identity_trace.get("cooldown_remaining"),
+            "id_time_since_last_switch": identity_trace.get("time_since_last_switch"),
+            "id_pair_iou": identity_trace.get("pair_iou"),
+            "id_anchors_ready": identity_trace.get("anchors_ready"),
+            "id_confidence": identity_trace.get("identity_confidence"),
+        }.items():
+            if value is not None:
+                identity_extras[key] = value
+    if shadow_trace_norm is not None:
+        identity_extras["shadow_trace"] = shadow_trace_norm
+        identity_extras["shadow_divergences"] = shadow_divergence_count
+
+    observation = Observation(
+        frame_idx=frame_index,
+        dets=tuple(domain_dets),
+        tracking=tracking_snapshot,
+        hud=hud_snapshot,
+    )
+    identity_extras["domain_observation"] = observation
+    identity_extras["domain_tracking"] = tracking_snapshot
+
+    identity_state = IdentityRuntimeState(
+        bbox_p1=tracker_bbox_p1,
+        bbox_p2=tracker_bbox_p2,
+        cxcywh_p1=_to_cxcywh(tracker_bbox_p1),
+        cxcywh_p2=_to_cxcywh(tracker_bbox_p2),
+        inited=tracker_inited,
+        ready=tracker_ready,
+        palette_locked=tracker_palette_locked,
+        facing_right=None,
+        identity_decision=identity_trace.get("decision") if identity_trace else None,
+        identity_confidence=(
+            identity_trace.get("identity_confidence") if identity_trace else None
+        ),
+        identity_gap=identity_trace.get("gap_h0") if identity_trace else None,
+        identity_uncertain_streak=(
+            int(identity_trace.get("uncertain_streak"))
+            if identity_trace and identity_trace.get("uncertain_streak") is not None
+            else None
+        ),
+        identity_freeze=(
+            bool(identity_trace.get("freeze"))
+            if identity_trace and identity_trace.get("freeze") is not None
+            else None
+        ),
+        identity_switch_count=(
+            int(identity_trace.get("switch_count"))
+            if identity_trace and identity_trace.get("switch_count") is not None
+            else None
+        ),
+        identity_cooldown_remaining=(
+            identity_trace.get("cooldown_remaining") if identity_trace else None
+        ),
+        identity_time_since_switch=(
+            identity_trace.get("time_since_last_switch") if identity_trace else None
+        ),
+    )
+
+    enriched_detection = DetectionSnapshot(
+        fighters=detection_snapshot.fighters,
+        all_objects=detection_snapshot.all_objects,
+        projectile_candidates=detection_snapshot.projectile_candidates,
+        projectile_tracks=projectile_snapshots,
+        projectile_classes=frozenset({str(x).lower() for x in proj_classes}),
+    )
+
+    state = build_game_state(
+        frame_index=frame_index,
+        timestamp=timestamp,
+        base_size=base_size,
+        cfg=cfg,
+        hud_result=hud_result,
+        tracking_snapshot=identity_state,
+        detection_snapshot=enriched_detection,
+        extras=identity_extras if identity_extras else None,
+    )
+
+    return RuntimeStateBundle(
+        state=state,
+        observation=observation,
+        detection_snapshot=enriched_detection,
+        identity_extras=identity_extras,
     )

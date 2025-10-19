@@ -10,7 +10,7 @@ from sf3_agent.runtime.frame_pipeline import (
 from sf3_agent.runtime.main_loop import LoopConfig
 from sf3_agent.runtime.game_state import (
     HUDSnapshot,
-    TrackingSnapshot,
+    IdentityRuntimeState,
     DetectionSnapshot,
     ProjectileTrackSnapshot,
 )
@@ -132,10 +132,10 @@ def _make_hud_result() -> HUDProcessingResult:
 
 
 def _make_snapshots() -> (
-    tuple[HUDProcessingResult, TrackingSnapshot, DetectionSnapshot]
+    tuple[HUDProcessingResult, IdentityRuntimeState, DetectionSnapshot]
 ):
     hud_result = _make_hud_result()
-    tracking = TrackingSnapshot(
+    tracking = IdentityRuntimeState(
         bbox_p1=None,
         bbox_p2=None,
         cxcywh_p1=None,

@@ -21,10 +21,21 @@ from typing import (
 import cv2
 import numpy as np
 
+from sf3_agent.domain import Det
 from sf3_agent.runtime.main_loop import LoopConfig
-from sf3_agent.runtime.tracker import IdentityTracker, hs_hist_from_roi_bgr
+from sf3_agent.runtime.tracking import IdentityTracker, hs_hist_from_roi_bgr
 
 BBox = Tuple[int, int, int, int]
+
+
+# ----------------------------- Conversion utilities -----------------------------
+
+
+def _xyxy_to_xywh(bb: Tuple[int, int, int, int]) -> BBox:
+    x1, y1, x2, y2 = bb
+    w = max(1, x2 - x1)
+    h = max(1, y2 - y1)
+    return (int(x1), int(y1), int(w), int(h))
 
 
 # ----------------------------- Anotaciones de dataset -----------------------------
@@ -382,26 +393,40 @@ class IdentityTrackerAdapter:
         detections: Sequence[DetectionPrediction],
         frame_index: int,
     ) -> TrackerPrediction:
-        det_payload = [
-            {
-                "bb": d.bbox,
-                "conf": d.confidence,
-                "cls": d.label,
-                "cls_id": d.cls_id,
-            }
-            for d in detections
-        ]
+        domain_dets: List[Det] = []
+        for idx, det in enumerate(detections):
+            x, y, w, h = det.bbox
+            xyxy = (x, y, x + w, y + h)
+            label = det.label.lower() if det.label else ""
+            cls = "projectile" if "projectile" in label else "fighter"
+            domain_dets.append(
+                Det(
+                    id=None,
+                    cls=cls,
+                    xyxy=(int(xyxy[0]), int(xyxy[1]), int(xyxy[2]), int(xyxy[3])),
+                    conf=float(det.confidence),
+                )
+            )
         roi_p1 = self._crop(frame_bgr, self.loop_config.portrait_p1)
         roi_p2 = self._crop(frame_bgr, self.loop_config.portrait_p2)
         face_p1 = hs_hist_from_roi_bgr(roi_p1)
         face_p2 = hs_hist_from_roi_bgr(roi_p2)
-        bb_p1, bb_p2, inited = self._tracker.update(
-            frame_bgr, det_payload, face_p1, face_p2
-        )
+        self._tracker.set_frame(frame_bgr)
+        self._tracker.set_face_histograms(face_p1, face_p2)
+        snapshot = self._tracker.step(frame_index, domain_dets)
+
+        bbox_p1 = None
+        bbox_p2 = None
+        for track in snapshot.tracks:
+            if track.cls == "p1":
+                bbox_p1 = _xyxy_to_xywh(track.xyxy)
+            elif track.cls == "p2":
+                bbox_p2 = _xyxy_to_xywh(track.xyxy)
+
         return TrackerPrediction(
-            bbox_p1=tuple(int(v) for v in bb_p1) if bb_p1 is not None else None,
-            bbox_p2=tuple(int(v) for v in bb_p2) if bb_p2 is not None else None,
-            inited=bool(inited),
+            bbox_p1=bbox_p1,
+            bbox_p2=bbox_p2,
+            inited=bool(self._tracker.inited),
         )
 
 

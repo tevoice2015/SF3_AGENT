@@ -1,0 +1,414 @@
+{
+  "settings": {
+    "ann": "C:\\Users\\Usuario\\Documents\\Programacion\\sf3_agent_B\\captures\\annotations.jsonl",
+    "images_root": "C:\\Users\\Usuario\\Documents\\Programacion\\sf3_agent_B\\captures",
+    "preds": null,
+    "yolo": "C:\\Users\\Usuario\\Documents\\Programacion\\YOLO\\runs_v7\\train19\\weights\\best.pt",
+    "conf": 0.25,
+    "iou": 0.5
+  },
+  "summary": {
+    "fighter": {
+      "tp": 930.0,
+      "fp": 33.0,
+      "fn": 19.0,
+      "precision": 0.9657320872274143,
+      "recall": 0.9799789251844047,
+      "f1": 0.9728033472803348,
+      "miou": 0.8830218989036859
+    },
+    "projectile": {
+      "tp": 0.0,
+      "fp": 0.0,
+      "fn": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "miou": 0.0
+    },
+    "missing_images": 0,
+    "num_frames": 475
+  },
+  "per_character": {
+    "ryu": {
+      "fighter": {
+        "tp": 49.0,
+        "fp": 2.0,
+        "fn": 1.0,
+        "precision": 0.9607843137254902,
+        "recall": 0.98,
+        "f1": 0.9702970297029702,
+        "miou": 0.9221400340121886
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "elena": {
+      "fighter": {
+        "tp": 48.0,
+        "fp": 4.0,
+        "fn": 2.0,
+        "precision": 0.9230769230769231,
+        "recall": 0.96,
+        "f1": 0.9411764705882353,
+        "miou": 0.8425110509252365
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "ken": {
+      "fighter": {
+        "tp": 49.0,
+        "fp": 0.0,
+        "fn": 1.0,
+        "precision": 1.0,
+        "recall": 0.98,
+        "f1": 0.98989898989899,
+        "miou": 0.8907526762784761
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "alex": {
+      "fighter": {
+        "tp": 45.0,
+        "fp": 2.0,
+        "fn": 5.0,
+        "precision": 0.9574468085106383,
+        "recall": 0.9,
+        "f1": 0.9278350515463918,
+        "miou": 0.8708772487132819
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "akuma": {
+      "fighter": {
+        "tp": 49.0,
+        "fp": 1.0,
+        "fn": 1.0,
+        "precision": 0.98,
+        "recall": 0.98,
+        "f1": 0.98,
+        "miou": 0.8957626082871444
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "chun": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 1.0,
+        "fn": 0.0,
+        "precision": 0.9803921568627451,
+        "recall": 1.0,
+        "f1": 0.99009900990099,
+        "miou": 0.8637420084314295
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "dudley": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "miou": 0.9162424965537913
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "ibuki": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 2.0,
+        "fn": 0.0,
+        "precision": 0.9615384615384616,
+        "recall": 1.0,
+        "f1": 0.9803921568627451,
+        "miou": 0.8931347710124276
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "makoto": {
+      "fighter": {
+        "tp": 46.0,
+        "fp": 1.0,
+        "fn": 3.0,
+        "precision": 0.9787234042553191,
+        "recall": 0.9387755102040817,
+        "f1": 0.9583333333333333,
+        "miou": 0.8804872109567197
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "necro": {
+      "fighter": {
+        "tp": 49.0,
+        "fp": 1.0,
+        "fn": 1.0,
+        "precision": 0.98,
+        "recall": 0.98,
+        "f1": 0.98,
+        "miou": 0.9064457776088604
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "oro": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 1.0,
+        "fn": 0.0,
+        "precision": 0.9803921568627451,
+        "recall": 1.0,
+        "f1": 0.99009900990099,
+        "miou": 0.8060978543914744
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "q": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "miou": 0.9168137979511642
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "remy": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 3.0,
+        "fn": 0.0,
+        "precision": 0.9433962264150944,
+        "recall": 1.0,
+        "f1": 0.970873786407767,
+        "miou": 0.8626733448004397
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "sean": {
+      "fighter": {
+        "tp": 49.0,
+        "fp": 0.0,
+        "fn": 1.0,
+        "precision": 1.0,
+        "recall": 0.98,
+        "f1": 0.98989898989899,
+        "miou": 0.9040477750111533
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "hugo": {
+      "fighter": {
+        "tp": 48.0,
+        "fp": 10.0,
+        "fn": 2.0,
+        "precision": 0.8275862068965517,
+        "recall": 0.96,
+        "f1": 0.888888888888889,
+        "miou": 0.8608568383205727
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "urien": {
+      "fighter": {
+        "tp": 49.0,
+        "fp": 1.0,
+        "fn": 1.0,
+        "precision": 0.98,
+        "recall": 0.98,
+        "f1": 0.98,
+        "miou": 0.9000812018250451
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "yang": {
+      "fighter": {
+        "tp": 49.0,
+        "fp": 2.0,
+        "fn": 1.0,
+        "precision": 0.9607843137254902,
+        "recall": 0.98,
+        "f1": 0.9702970297029702,
+        "miou": 0.8573650767928283
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "yun": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "miou": 0.896246621103812
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    },
+    "twelve": {
+      "fighter": {
+        "tp": 50.0,
+        "fp": 2.0,
+        "fn": 0.0,
+        "precision": 0.9615384615384616,
+        "recall": 1.0,
+        "f1": 0.9803921568627451,
+        "miou": 0.8911376861939857
+      },
+      "projectile": {
+        "tp": 0.0,
+        "fp": 0.0,
+        "fn": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "miou": 0.0
+      }
+    }
+  }
+}

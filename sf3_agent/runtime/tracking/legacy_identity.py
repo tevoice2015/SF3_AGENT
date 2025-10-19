@@ -378,7 +378,7 @@ def hs_hist_from_roi_bgr(roi_bgr: np.ndarray):
 # ---------------------------------------------------------------------------
 
 
-class IdentityTracker:
+class LegacyIdentityTracker:
     def __init__(self, config: Optional[IdentityTrackerConfig] = None) -> None:
         self.cfg = config or IdentityTrackerConfig.from_env()
         self._i_am_p1: bool = True
@@ -988,4 +988,4 @@ class IdentityTracker:
         return self.bb_p1, self.bb_p2, self.inited
 
 
-__all__ = ["IdentityTracker", "hs_hist_from_roi_bgr", "IdentityTrackerConfig"]
+__all__ = ["LegacyIdentityTracker", "hs_hist_from_roi_bgr", "IdentityTrackerConfig"]

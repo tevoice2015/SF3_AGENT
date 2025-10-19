@@ -27,15 +27,12 @@ def test_yolov8_conformance():
         pytest.skip("Ultralytics no instalado")
 
     img = np.zeros((224, 384, 3), dtype=np.uint8)
-    snap = det.infer(img, 0, 0.0)
-    d = snap.to_dict(4)
-    assert d["schema"] == "det.v1"
-    assert tuple(d["image_size"]) == (384, 224)
-    for dd in d["detections"]:
-        assert dd["cls"] in {"fighter", "projectile"}
-        x1, y1, x2, y2 = dd["xyxy"]
+    dets = det.infer(img, 0, 0.0)
+    assert isinstance(dets, list)
+    for d in dets:
+        assert d.cls in {"fighter", "projectile"}
+        assert d.cls not in {"p1", "p2", "hud"}
+        x1, y1, x2, y2 = d.xyxy
         assert 0 <= x1 <= x2 <= 384
         assert 0 <= y1 <= y2 <= 224
-        cx, cy, w, h = dd["cxcywh_norm"]
-        for v in (cx, cy, w, h):
-            assert 0.0 <= v <= 1.0
+        assert isinstance(d.conf, float)

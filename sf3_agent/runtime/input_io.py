@@ -6,20 +6,15 @@ from __future__ import annotations
 import time
 from typing import Iterable, Tuple, Sequence, Optional
 from sf3_agent.policy.actions import resolve_action_sequence
-from sf3_agent.runtime.window_target import WindowTarget
-from sf3_agent.runtime.input_backend import KeyBackend
+from sf3_agent.ports.input_backend import InputBackend
+from sf3_agent.runtime.input_backend import build_input_backend
+from sf3_agent.runtime.rate_limiter import CommandRateLimiter
 
 try:
     from sf3_agent.runtime.game_state import GameState
 except Exception:  # pragma: no cover
     GameState = None
 
-
-_ALLOWED_WINDOW_KEYWORDS = [
-    "fightcade",
-    "sf3_debug",
-    "sf3-agent debug",
-]
 
 # ============================================================
 # Config
@@ -62,14 +57,14 @@ def _sleep_ms(ms: int):
 class InputIO:
 
     def _is_target_active(self):
-        if self._window.is_active():
-            return True
-        self._window.refresh()
-        return self._window.is_active()
+        try:
+            return bool(self._backend.ensure_ready())
+        except Exception:
+            return False
 
     def focus_window(self) -> bool:
         try:
-            return bool(self._window.focus())
+            return bool(self._backend.focus())
         except Exception:
             return False
 
@@ -80,28 +75,38 @@ class InputIO:
         self.atomic_default_overlap = max(0, int(overlap_frames))
         self.atomic_default_gap = max(0, int(inter_step_frames))
 
+    def set_rate_limit(self, cmds_per_sec: Optional[int]) -> None:
+        """Actualiza el rate limiter dinámicamente."""
+        if cmds_per_sec is None or int(cmds_per_sec) <= 0:
+            self._rate_limiter = None
+            return
+        self._rate_limiter = CommandRateLimiter(int(cmds_per_sec))
+
     def __init__(
         self,
         default_inter_step_ms: int = DEFAULT_INTERSTEP_MS,
         window_keywords: Optional[Iterable[str]] = None,
+        *,
+        backend: Optional[InputBackend] = None,
+        backend_kind: str = "win32",
+        rate_limiter: Optional[CommandRateLimiter] = None,
+        rate_limit_cmds_per_sec: Optional[int] = None,
     ):
         self.default_inter_step_ms = max(0, int(default_inter_step_ms))
 
-        keywords = list(_ALLOWED_WINDOW_KEYWORDS)
-        if window_keywords:
-            for kw in window_keywords:
-                if isinstance(kw, str) and kw.strip():
-                    keywords.append(kw)
-        merged: list[str] = []
-        seen = set()
-        for kw in keywords:
-            norm = kw.lower()
-            if norm in seen:
-                continue
-            seen.add(norm)
-            merged.append(kw)
-        self._window = WindowTarget(merged)
-        self._backend = KeyBackend()
+        if backend is None:
+            self._backend = build_input_backend(
+                kind=backend_kind, window_keywords=window_keywords
+            )
+        else:
+            self._backend = backend
+
+        if rate_limiter is not None:
+            self._rate_limiter = rate_limiter
+        elif rate_limit_cmds_per_sec is not None:
+            self._rate_limiter = CommandRateLimiter(rate_limit_cmds_per_sec)
+        else:
+            self._rate_limiter = None
 
         # Atomic defaults
         self.atomic_default = False
@@ -119,14 +124,21 @@ class InputIO:
         self._last_frame_ts = None
 
     # ----------------- envío base -----------------
+    def _acquire_rate_slot(self, amount: int = 1) -> None:
+        limiter = getattr(self, "_rate_limiter", None)
+        if limiter is not None:
+            limiter.acquire(amount)
+
     def _press_one(self, name: str):
         if not self._is_target_active():
             return
+        self._acquire_rate_slot()
         self._backend.press(name)
 
     def _release_one(self, name: str):
         if not self._is_target_active():
             return
+        self._acquire_rate_slot()
         self._backend.release(name)
 
     # ----------------- API pública -----------------
