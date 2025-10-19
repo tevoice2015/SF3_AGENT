@@ -10,7 +10,7 @@ video:
 
 detector:
   backend: yolov8         # "mock" o "yolov8"
-  model: "C:\\Users\\Usuario\\Documents\\Programacion\\YOLO\\runs_v7\\train19\\weights\\best.pt"
+  model_path: "C:\\Users\\Usuario\\Documents\\Programacion\\YOLO\\runs_v7\\train19\\weights\\best.pt"
   device: 0               # GPU 0
   imgsz: 384
   conf: 0.25
