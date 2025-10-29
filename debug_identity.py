@@ -53,7 +53,7 @@ for idx, frame in enumerate(ds):
         idx,
         frame.frame_index,
         gt_order,
-        [d["bb"] for d in dets],
+        [tuple(int(v) for v in d.xyxy) for d in dets],
         (bb_p1, bb_p2, inited),
         trace.get("decision"),
         trace.get("anchor_pre_swap"),

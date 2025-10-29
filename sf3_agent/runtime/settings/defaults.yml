@@ -1,5 +1,5 @@
 profile: dev
-identity_backend: legacy
+
 device:
   use_cuda: true
   cuda_device: 0
@@ -18,65 +18,34 @@ detector:
   conf_thr: 0.35
   iou_thr: 0.45
   max_det: 64
+identity_backend: legacy # legacy | v3
 tracker:
   algo: identity
   max_age: 10
   match_iou_thr: 0.3
+
 hud:
   mode: template
   expect_timer_fps: 60
-  portrait_p1:
-  - 5
-  - 42
-  - 34
-  - 45
-  portrait_p2:
-  - 348
-  - 42
-  - 377
-  - 45
-  roi_hp_p1:
-  - 8
-  - 17
-  - 168
-  - 22
-  roi_hp_p2:
-  - 216
-  - 17
-  - 376
-  - 22
-  roi_meter_p1:
-  - 47
-  - 212
-  - 160
-  - 215
-  roi_meter_p2:
-  - 223
-  - 212
-  - 335
-  - 215
-  roi_meter_digit_p1:
-  - 22
-  - 202
-  - 32
-  - 215
-  roi_meter_digit_p2:
-  - 350
-  - 202
-  - 361
-  - 215
+  portrait_p1: [5, 42, 34, 45]
+  portrait_p2: [348, 42, 377, 45]
+  roi:
+    hp: { p1: [8, 17, 168, 22], p2: [216, 17, 376, 22] }
+    meter:
+      p1: [47, 212, 160, 215]
+      p2: [223, 212, 335, 215]
+      digit: { p1: [22, 202, 32, 215], p2: [350, 202, 361, 215] }
   hsv_meter_ranges:
-  - - - 82
-      - 70
-      - 100
-    - - 110
-      - 255
-      - 255
+    - [[82, 70, 100], [110, 255, 255]]
   thresh_meter_fraction: 0.15
+  
 policy:
   kind: scripted
   device: cuda
   catalog_name: P1
+  name: scripted            # "scripted" | "ml" | "scripted_mod"
+  iam: P1                   # P1 or P2
+
 scheduler:
   k_delay_frames: 2
   pulse_ms_min_btn: 20
@@ -109,25 +78,63 @@ paths:
   data_dir: data/
   logs_dir: runs/logs
 identity:
+  backend: legacy # legacy | v3
+  assoc_alpha: 0.55
+  assoc_beta: 0.35
+  assoc_gamma: 0.1
+  freeze_iou: 0.65
+  freeze_frames: 6
+  cooldown_frames: 12
+  flip_guard_frames: 8
+  hist_bins: 16
+  ema_tau: 12.0
+  ttl_frames: 90
+  round_start_grace: 18
+  min_confidence: 0.35
+  identity_confidence_gate_threshold: 0.55
+  actions_gate: locked
+  color_part_weights: [0.5, 0.3, 0.2]
+  id_w_color: 0.7
+  id_w_shape: 0.3
+  strict_policy: infinite
+  side_bias: 0.05
+  jump_thresh: 0.05
+  u_delta: 0.22
+  id_cooldown_frames: 6
+  seed_check_interval_frames: 10
+  seed_margin: 0.15
+  missing_part_penalty: 0.15
   anchor_samples_min: 6
   anchor_samples_max: 12
   anchor_min_conf: 0.55
   anchor_max_iou: 0.12
-  jump_thresh: 0.05
-  u_delta: 0.22
-  color_part_weights:
-  - 0.5
-  - 0.3
-  - 0.2
-  id_w_color: 0.7
-  id_w_shape: 0.3
-  id_cooldown_frames: 6
-  missing_part_penalty: 0.15
-  strict_policy: infinite
-  side_bias: 0.05
 round_gate:
   luma_thr: 6
   ratio_thr: 0.9
   min_frames: 30
   warmup_frames: 10
   first_round_hud_optional: true
+
+
+identity_v3:
+  window: 12
+  weights:
+    alpha_motion: 0.42    # un poco más de peso al movimiento
+    beta_appearance: 0.46
+    gamma_geometry: 0.12
+    delta_sideprior: 0.04
+  penalties:
+    lambda_switch_base: 0.70      # más caro cambiar si no hay cruce
+    lambda_switch_crossup: 0.22
+    small_margin_cooldown: 6
+  appearance:
+    ema_tau: 9.0
+    hist_bins: 16
+    min_area_px: 2200
+    missing_appearance_beta: 0.20
+  priors:
+    side_frames: 10
+  freeze:
+    iou_keep: 0.50
+    max_frames: 3
+

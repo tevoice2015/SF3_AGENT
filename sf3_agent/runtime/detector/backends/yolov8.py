@@ -81,10 +81,9 @@ class YoloV8Detector:
 
     def infer(self, frame_bgr: np.ndarray, frame_idx: int, time_ms: float) -> List[Det]:
         img_lb, meta = letterbox(frame_bgr, self.imgsz)
-        img_rgb = img_lb[:, :, ::-1]
 
         results = self.model.predict(
-            img_rgb,
+            img_lb,
             imgsz=self.imgsz,
             conf=self.conf,
             iou=self.iou,

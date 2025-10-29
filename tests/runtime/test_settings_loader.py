@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Dict
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 
 try:
     from sf3_agent.runtime.settings.loader import load_settings

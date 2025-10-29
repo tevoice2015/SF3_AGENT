@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from pathlib import Path
 
 import cv2
 import numpy as np
 import time
 
+from sf3_agent import dbg
 from sf3_agent.state import Det, TrackingSnapshot, DetectionSnapshot
 from sf3_agent.ports.identity import IdentityTrackerPort
 from sf3_agent.ports.vision import FrameCapture, Detector as VisionDetector
@@ -44,6 +46,7 @@ class DetectionArtifacts:
     dets: List[Tuple[Rect, float]]
     dets_all: List[Dict[str, Any]]
     proj_dets: List[Tuple[Rect, float]]
+    detect_time_ms: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,8 @@ class PipelineOutput:
     shadow_trace_norm: Optional[Dict[str, Any]]
     round_just_started: bool
     sampling_ready: bool
+    hud_time_ms: float = 0.0
+    state_time_ms: float = 0.0
 
 
 class VisionPipeline:
@@ -102,6 +107,7 @@ class VisionPipeline:
         self.proj_classes = tuple(str(x).strip().lower() for x in proj_classes)
         self.round_gate = round_gate
         self._hooks: list[Callable[[PipelineOutput], None]] = []
+        self._debug_save_counter = 0
 
     def add_hook(self, hook: Callable[[PipelineOutput], None]) -> None:
         self._hooks.append(hook)
@@ -114,7 +120,9 @@ class VisionPipeline:
 
         face_hist = compute_face_histograms(vis, self.cfg, self.face_hist_fn)
 
+        t_hud_0 = time.time()
         hud_result = self.hud_processor.process(vis, timestamp)
+        hud_time_ms = (time.time() - t_hud_0) * 1000.0
         hud_snapshot = hud_result.hud_snapshot
 
         self.round_gate.update(vis, hud_snapshot)
@@ -135,6 +143,25 @@ class VisionPipeline:
                     pass
 
         detection = detect_objects(self.detector, vis, self.proj_classes)
+        dbg.cat("info_elena").every(1).log(
+            "detect",
+            frame=frame_idx,
+            dets=len(detection.domain_dets),
+            boxes=[det.xyxy for det in detection.domain_dets[:2]],
+            conf=[det.conf for det in detection.domain_dets[:2]],
+        )
+        if len(detection.domain_dets) < 2 and self._debug_save_counter < 5:
+            try:
+                out_dir = Path("runs") / "debug_frames"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                out_path = out_dir / f"frame_{frame_idx:04d}.png"
+                cv2.imwrite(str(out_path), vis)
+                dbg.cat("info_elena").every(1).log(
+                    "saved_frame", path=str(out_path), dets=len(detection.domain_dets)
+                )
+                self._debug_save_counter += 1
+            except Exception:
+                pass
 
         shadow_trace_norm = update_shadow_tracker(
             self.tracker_shadow,
@@ -145,6 +172,12 @@ class VisionPipeline:
         maybe_feed_tracker(
             self.tracker, detection, (self.cfg.base_w, self.cfg.base_h), sampling_ready
         )
+        dbg.cat("info_elena").every(1).log(
+            "tracker_in",
+            frame=frame_idx,
+            sampling_ready=bool(sampling_ready),
+            dets=len(detection.domain_dets),
+        )
 
         tracking = run_tracking(
             self.tracker,
@@ -153,9 +186,21 @@ class VisionPipeline:
             frame_idx=frame_idx,
             domain_dets=detection.domain_dets,
         )
+        dbg.cat("info_elena").every(1).log(
+            "tracker_out",
+            frame=frame_idx,
+            bbox_p1=tracking.bbox_p1,
+            bbox_p2=tracking.bbox_p2,
+            identity_decision=(
+                tracking.identity_trace.get("decision")
+                if isinstance(tracking.identity_trace, dict)
+                else None
+            ),
+        )
 
         projectiles = track_projectiles(self.projectile_tracker, detection.proj_dets)
 
+        t_state_0 = time.time()
         state_bundle = build_state_bundle(
             frame_index=frame_idx,
             timestamp=timestamp,
@@ -176,6 +221,7 @@ class VisionPipeline:
             shadow_trace_norm=shadow_trace_norm,
             shadow_divergence_count=shadow_divergence_count,
         )
+        state_time_ms = (time.time() - t_state_0) * 1000.0
 
         output = PipelineOutput(
             frame_index=frame_idx,
@@ -191,6 +237,8 @@ class VisionPipeline:
             shadow_trace_norm=shadow_trace_norm,
             round_just_started=round_just_started,
             sampling_ready=sampling_ready,
+            hud_time_ms=hud_time_ms,
+            state_time_ms=state_time_ms,
         )
         for hook in list(self._hooks):
             try:
@@ -244,11 +292,13 @@ def detect_objects(
     vis: np.ndarray,
     proj_classes: Iterable[str],
 ) -> DetectionArtifacts:
+    t0 = time.time()
     dets = detector.detect(vis)
     try:
         dets_all = detector.detect_all(vis)
     except Exception:
         dets_all = []
+    det_time_ms = (time.time() - t0) * 1000.0
 
     norm_proj = {str(x).strip().lower() for x in proj_classes if str(x).strip()}
 
@@ -346,6 +396,7 @@ def detect_objects(
         dets=list(dets or []),
         dets_all=list(dets_all or []),
         proj_dets=list(proj_dets or []),
+        detect_time_ms=det_time_ms,
     )
 
 

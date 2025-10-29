@@ -22,7 +22,7 @@ import json
 import math
 import os
 from collections import defaultdict
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional, Sequence
 
 # -------------- Utilities --------------
 
@@ -239,11 +239,18 @@ def eval_one_frame(
         gts_all = gt_row.get("fighters", [])
     else:
         gts_all = gt_row.get("projectiles", [])
-    gts = [
-        {"bbox": g.get("bbox")}
-        for g in gts_all
-        if isinstance(g.get("bbox"), (list, tuple)) and len(g.get("bbox")) == 4
-    ]
+    gts: List[Dict[str, Any]] = []
+    gt_origin: List[int] = []
+    for idx, g in enumerate(gts_all):
+        bbox = g.get("bbox")
+        if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+            gts.append(
+                {
+                    "bbox": [float(v) for v in bbox],
+                    "identity": g.get("identity"),
+                }
+            )
+            gt_origin.append(idx)
 
     # Filter predictions by target_class
     preds_cls = [p for p in preds if (p.get("class") or "fighter") == target_class]
@@ -256,6 +263,23 @@ def eval_one_frame(
     ious = [m[2] for m in matches]
     miou = sum(ious) / len(ious) if ious else 0.0
 
+    match_pairs: List[Dict[str, Any]] = []
+    for gi, pi, iou in matches:
+        gt_entry = gts[gi]
+        pred_entry = preds_cls[pi]
+        match_pairs.append(
+            {
+                "gt_idx": gt_origin[gi] if gi < len(gt_origin) else gi,
+                "pred_idx": pi,
+                "iou": iou,
+                "gt_bbox": gt_entry.get("bbox"),
+                "gt_identity": gt_entry.get("identity"),
+                "pred_bbox": pred_entry.get("bbox"),
+                "pred_score": pred_entry.get("score"),
+                "pred_class": pred_entry.get("class"),
+            }
+        )
+
     return {
         "tp": tp,
         "fp": fp,
@@ -263,6 +287,9 @@ def eval_one_frame(
         "miou": miou,
         "n_gt": len(gts),
         "n_pred": len(preds_cls),
+        "match_pairs": match_pairs,
+        "gt_bboxes": [g.get("bbox") for g in gts],
+        "pred_bboxes": [p.get("bbox") for p in preds_cls],
     }
 
 
@@ -346,7 +373,8 @@ def main():
         per_frame_fighter.append(f_metrics)
         per_frame_projectile.append(p_metrics)
 
-        ch = str(row.get("character") or "unknown")
+        p1_char = str(row.get("P1character") or row.get("character") or "ryu")
+        ch = p1_char
         fighter_by_char[ch].append(f_metrics)
         projectile_by_char[ch].append(p_metrics)
 
@@ -390,7 +418,8 @@ def main():
             [
                 "frame_idx",
                 "image",
-                "character",
+                "p1_character",
+                "p2_character",
                 "f_tp",
                 "f_fp",
                 "f_fn",
@@ -399,14 +428,64 @@ def main():
                 "p_fp",
                 "p_fn",
                 "p_miou",
+                "fighter_pred_bboxes",
+                "p1_gt_bbox",
+                "p1_pred_bbox",
+                "p1_iou",
+                "p2_gt_bbox",
+                "p2_pred_bbox",
+                "p2_iou",
             ]
         )
         for row, f_m, p_m in zip(ann_rows, per_frame_fighter, per_frame_projectile):
+            fighters_gt = {}
+            for fighter in row.get("fighters", []) or []:
+                ident = str(fighter.get("identity", "")).upper()
+                bbox = fighter.get("bbox")
+                if ident and isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+                    fighters_gt[ident] = [int(v) for v in bbox]
+
+            match_pairs = f_m.get("match_pairs") or []
+            match_by_identity: Dict[str, Dict[str, Any]] = {}
+            for mp in match_pairs:
+                ident = str(mp.get("gt_identity") or "").upper()
+                if ident in ("P1", "P2") and ident not in match_by_identity:
+                    match_by_identity[ident] = mp
+
+            def _fmt_bbox(bbox: Optional[Sequence[Any]]) -> str:
+                if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+                    return ""
+                return json.dumps([int(round(float(v))) for v in bbox])
+
+            fighter_pred_list: List[List[int]] = []
+            for bbox in f_m.get("pred_bboxes") or []:
+                if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+                    fighter_pred_list.append([int(round(float(v))) for v in bbox])
+            fighter_pred_str = (
+                json.dumps(fighter_pred_list) if fighter_pred_list else ""
+            )
+
+            p1_gt_bbox = fighters_gt.get("P1")
+            p2_gt_bbox = fighters_gt.get("P2")
+
+            p1_match = match_by_identity.get("P1")
+            p2_match = match_by_identity.get("P2")
+
+            p1_pred_bbox = p1_match.get("pred_bbox") if p1_match is not None else None
+            p2_pred_bbox = p2_match.get("pred_bbox") if p2_match is not None else None
+
+            p1_iou_val = p1_match.get("iou") if p1_match else None
+            p2_iou_val = p2_match.get("iou") if p2_match else None
+
             w.writerow(
                 [
                     row.get("frame_index"),
                     row.get("image"),
-                    row.get("character"),
+                    row.get("P1character") or row.get("character") or "ryu",
+                    row.get("P2character")
+                    or row.get("P1character")
+                    or row.get("character")
+                    or "ryu",
                     f_m["tp"],
                     f_m["fp"],
                     f_m["fn"],
@@ -415,6 +494,13 @@ def main():
                     p_m["fp"],
                     p_m["fn"],
                     f"{p_m['miou']:.4f}",
+                    fighter_pred_str,
+                    _fmt_bbox(p1_gt_bbox),
+                    _fmt_bbox(p1_pred_bbox),
+                    "" if p1_iou_val is None else f"{p1_iou_val:.4f}",
+                    _fmt_bbox(p2_gt_bbox),
+                    _fmt_bbox(p2_pred_bbox),
+                    "" if p2_iou_val is None else f"{p2_iou_val:.4f}",
                 ]
             )
 

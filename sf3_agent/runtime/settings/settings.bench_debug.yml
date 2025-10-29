@@ -2,6 +2,8 @@ profile: bench_debug
 identity_backend: legacy
 paths:
   pipeline_log_path: runs/logs/pipeline.jsonl
+identity:
+  actions_gate: any_assignment
 
 video:
   target_window_title: "Street Fighter III 3rd Strike"   # ajusta al substring real de tu ventana

@@ -1,45 +1,33 @@
-# runtime/tracker.py
 """
-Anchor-based identity tracking for SFIII: 3rd Strike.
+Modernised legacy identity tracker with composite association cost and
+telemetry suitable for overlays.
 
-This module implements a minimal, fast, mirror-safe player identity system that:
-
-- Collects 4–6 clean early-frame samples to build fixed color/shape anchors.
-- Uses the IAM/seed perspective only during anchoring to label self vs opponent.
-- Scores per-frame hypotheses (keep vs swap) against the frozen anchors.
-- Applies gap-based acceptance, IOU freeze guards, uncertainty/contradictory streaks,
-  hysteresis-driven recovery, and swap cooldowns.
-- Exposes lightweight telemetry through ``IdentityTracker.last_trace``.
-
-Public API (kept for backward compatibility):
-  - hs_hist_from_roi_bgr(roi_bgr) -> np.ndarray | None
-  - IdentityTracker.set_perspective(i_am_p1: bool) -> None
-  - IdentityTracker.ready_for_policy() -> bool
-  - IdentityTracker.reset() -> None
-  - IdentityTracker.update(frame_bgr, dets, face_p1_hist, face_p2_hist)
-      -> (bb_p1, bb_p2, inited)
+Public API preserved:
+  - hs_hist_from_roi_bgr
+  - IdentityTrackerConfig
+  - LegacyIdentityTracker
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from itertools import combinations
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import os
 
 import cv2
 import numpy as np
-import os
-import time
-import math
 
-# ---------------------------------------------------------------------------
-# Debug helper (optional project logger)
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------- #
+# Debug helper (optional)
+# --------------------------------------------------------------------------- #
 try:  # pragma: no cover - debug helper availability is env-dependent
     from sf3_agent import dbg  # type: ignore
 except Exception:  # pragma: no cover
 
     class _Dbg:
-        def info(self, *a, **k):  # noqa: D401 - no doc comment needed
+        def info(self, *a, **k):
             pass
 
         def warn(self, *a, **k):
@@ -60,126 +48,9 @@ except Exception:  # pragma: no cover
     dbg = _Dbg()  # type: ignore
 
 
-# ---------------------------------------------------------------------------
-# Configuration dataclass
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class IdentityTrackerConfig:
-    anchor_samples_min: int = 4
-    anchor_samples_max: int = 6
-    anchor_max_iou: float = 0.25
-    anchor_min_conf: float = 0.40
-    # Fast path swap when H1 dominates H0 strongly (post-anchors):
-    anchor_force_swap_margin: float = 0.35
-    # Pre-swap during evaluation based on body anchors (not portraits):
-    anchor_pre_swap_margin: float = 0.35
-
-    gamma_decision: float = 0.08
-    gamma_recover: float = 0.14
-    gamma_revert: float = 0.20
-    iou_freeze: float = 0.40
-    iou_freeze_hard: float = 0.50
-    reanchor_trigger_frames: int = 8
-    cooldown_seconds: float = 0.75
-    recent_switch_window: float = 1.6
-    color_part_weights: Tuple[float, float, float] = (0.5, 0.3, 0.2)
-    mix_color_weight: float = 0.7
-    mix_shape_weight: float = 0.3
-    lock_after_stable_frames: int = 6
-    sat_thresh: int = 35
-    val_thresh: int = 32
-    hist_bins: int = 12
-    allow_missing_parts: bool = True
-
-    @classmethod
-    def from_env(cls) -> "IdentityTrackerConfig":
-        def _float(name: str, default: float) -> float:
-            try:
-                return float(os.environ.get(name, default))
-            except Exception:
-                return default
-
-        def _int(name: str, default: int) -> int:
-            try:
-                return int(os.environ.get(name, default))
-            except Exception:
-                return default
-
-        return cls(
-            gamma_decision=_float("SF3_ID_GAMMA_DECISION", cls.gamma_decision),
-            gamma_recover=_float("SF3_ID_GAMMA_RECOVER", cls.gamma_recover),
-            gamma_revert=_float("SF3_ID_GAMMA_REVERT", cls.gamma_revert),
-            iou_freeze=_float("SF3_ID_IOU_FREEZE", cls.iou_freeze),
-            iou_freeze_hard=_float("SF3_ID_IOU_FREEZE_CRIT", cls.iou_freeze_hard),
-            reanchor_trigger_frames=_int(
-                "SF3_ID_REANCHOR_FRAMES", cls.reanchor_trigger_frames
-            ),
-            cooldown_seconds=_float("SF3_ID_COOLDOWN", cls.cooldown_seconds),
-            recent_switch_window=_float(
-                "SF3_ID_RECENT_WINDOW", cls.recent_switch_window
-            ),
-            lock_after_stable_frames=_int(
-                "SF3_ID_LOCK_STABLE_FRAMES", cls.lock_after_stable_frames
-            ),
-            sat_thresh=_int("SF3_ID_SAT_THRESH", cls.sat_thresh),
-            val_thresh=_int("SF3_ID_VAL_THRESH", cls.val_thresh),
-            hist_bins=_int("SF3_ID_HIST_BINS", cls.hist_bins),
-            anchor_samples_min=_int("SF3_ID_ANCHOR_MIN", cls.anchor_samples_min),
-            anchor_samples_max=_int("SF3_ID_ANCHOR_MAX", cls.anchor_samples_max),
-            anchor_force_swap_margin=_float(
-                "SF3_ID_ANCHOR_FORCE_SWAP", cls.anchor_force_swap_margin
-            ),
-            anchor_pre_swap_margin=_float(
-                "SF3_ID_ANCHOR_PRE_SWAP", cls.anchor_pre_swap_margin
-            ),
-        )
-
-
-# ---------------------------------------------------------------------------
-# Data containers
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class SampleFeature:
-    torso_hist: Optional[np.ndarray]
-    torso_sv: Optional[np.ndarray]
-    torso_mean: Optional[np.ndarray]
-    pants_hist: Optional[np.ndarray]
-    pants_sv: Optional[np.ndarray]
-    pants_mean: Optional[np.ndarray]
-    fine_hist: Optional[np.ndarray]
-    fine_sv: Optional[np.ndarray]
-    fine_mean: Optional[np.ndarray]
-    shape: Optional[np.ndarray]
-
-
-@dataclass
-class Anchor:
-    torso_hist: Optional[np.ndarray]
-    torso_sv: Optional[np.ndarray]
-    torso_mean: Optional[np.ndarray]
-    pants_hist: Optional[np.ndarray]
-    pants_sv: Optional[np.ndarray]
-    pants_mean: Optional[np.ndarray]
-    fine_hist: Optional[np.ndarray]
-    fine_sv: Optional[np.ndarray]
-    fine_mean: Optional[np.ndarray]
-    shape: np.ndarray
-
-
-@dataclass(frozen=True)
-class NormalizedDetection:
-    bb: Tuple[int, int, int, int]
-    conf: float
-    center: Tuple[float, float]
-
-
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------- #
 # Utility helpers
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------- #
 
 
 def _clip_bb(
@@ -199,480 +70,613 @@ def _bb_iou(
     a: Optional[Tuple[int, int, int, int]],
     b: Optional[Tuple[int, int, int, int]],
 ) -> float:
-    if a is None or b is None:
+    if not a or not b:
         return 0.0
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
-    x1 = max(ax, bx)
-    y1 = max(ay, by)
-    x2 = min(ax + aw, bx + bw)
-    y2 = min(ay + ah, by + bh)
-    if x2 <= x1 or y2 <= y1:
+    a_x2, a_y2 = ax + aw, ay + ah
+    b_x2, b_y2 = bx + bw, by + bh
+    inter_x1 = max(ax, bx)
+    inter_y1 = max(ay, by)
+    inter_x2 = min(a_x2, b_x2)
+    inter_y2 = min(a_y2, b_y2)
+    if inter_x2 <= inter_x1 or inter_y2 <= inter_y1:
         return 0.0
-    inter = (x2 - x1) * (y2 - y1)
-    union = aw * ah + bw * bh - inter
-    if union <= 0:
+    inter = (inter_x2 - inter_x1) * (inter_y2 - inter_y1)
+    area_a = aw * ah
+    area_b = bw * bh
+    denom = area_a + area_b - inter
+    if denom <= 0:
         return 0.0
-    return float(inter / union)
+    return float(inter / denom)
 
 
-def _center(bb: Tuple[int, int, int, int]) -> Tuple[float, float]:
+def _center(bb: Optional[Tuple[int, int, int, int]]) -> Tuple[float, float]:
+    if not bb:
+        return (0.0, 0.0)
     x, y, w, h = bb
     return (x + w / 2.0, y + h / 2.0)
 
 
-def _sq_distance(a: Tuple[float, float], b: Tuple[float, float]) -> float:
-    return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
-
-
-def _shape_vector(bb: Tuple[int, int, int, int]) -> np.ndarray:
-    _, _, w, h = bb
-    h = max(1, h)
-    w = max(1, w)
-    aspect = w / float(h)
-    aspect_norm = np.clip((aspect - 0.3) / (3.2 - 0.3), 0.0, 1.0)
-    area = float(w * h)
-    perimeter = float(2 * (w + h))
-    compact = (
-        4.0 * math.pi * area / (perimeter * perimeter + 1e-6) if perimeter > 0 else 0.0
-    )
-    compact_norm = np.clip(compact, 0.0, 1.0)
-    return np.array([aspect_norm, compact_norm], dtype=np.float32)
-
-
-PART_SPECS: Dict[str, Tuple[float, float, float, float]] = {
-    "torso": (0.20, 0.80, 0.18, 0.60),
-    "pants": (0.25, 0.75, 0.55, 0.96),
-    "fine": (0.12, 0.88, 0.00, 0.26),
-}
-
-
-def _crop_part(
-    frame_bgr: np.ndarray,
-    bb: Tuple[int, int, int, int],
-    part: str,
-) -> Optional[np.ndarray]:
-    if part not in PART_SPECS:
+def _hue_hist(segment: np.ndarray, bins: int) -> Optional[np.ndarray]:
+    if segment.size == 0:
         return None
-    x, y, w, h = bb
-    fx0, fx1, fy0, fy1 = PART_SPECS[part]
-    x0 = int(round(x + fx0 * w))
-    x1 = int(round(x + fx1 * w))
-    y0 = int(round(y + fy0 * h))
-    y1 = int(round(y + fy1 * h))
-    h_tot, w_tot = frame_bgr.shape[:2]
-    x0 = max(0, min(x0, w_tot - 1))
-    x1 = max(0, min(x1, w_tot))
-    y0 = max(0, min(y0, h_tot - 1))
-    y1 = max(0, min(y1, h_tot))
-    if x1 <= x0 or y1 <= y0:
-        return None
-    return frame_bgr[y0:y1, x0:x1]
-
-
-def _hist_from_roi(
-    roi_bgr: np.ndarray,
-    *,
-    bins: int,
-    sat_thresh: int,
-    val_thresh: int,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
-    s = hsv[:, :, 1]
-    v = hsv[:, :, 2]
-    mask = (s >= sat_thresh) & (v >= val_thresh)
-    mask_u8 = (mask.astype(np.uint8)) * 255
-    hist = cv2.calcHist([hsv], [0], mask_u8, [bins], [0, 180])
-    hist = hist.astype(np.float32).reshape(-1)
-    total = float(hist.sum())
+    hsv = cv2.cvtColor(segment, cv2.COLOR_BGR2HSV)
+    hist = cv2.calcHist([hsv], [0], None, [bins], [0, 180]).astype(np.float32).flatten()
+    total = hist.sum()
     if total <= 1e-6:
-        hist = np.full((bins,), 1.0 / bins, dtype=np.float32)
-    else:
-        hist /= total
-    if mask.any():
-        s_mean = float(s[mask].mean()) / 255.0
-        v_mean = float(v[mask].mean()) / 255.0
-        bgr_mean = roi_bgr[mask].mean(axis=0) / 255.0
-    else:
-        s_mean = float(s.mean()) / 255.0
-        v_mean = float(v.mean()) / 255.0
-        bgr_mean = roi_bgr.reshape(-1, 3).mean(axis=0) / 255.0
-    return (
-        hist,
-        np.array([s_mean, v_mean], dtype=np.float32),
-        np.array(bgr_mean, dtype=np.float32),
-    )
-
-
-def _median_or_none(arrs: Iterable[np.ndarray]) -> Optional[np.ndarray]:
-    arrs_list = [np.asarray(a, dtype=np.float32) for a in arrs]
-    if not arrs_list:
         return None
-    stacked = np.stack(arrs_list, axis=0)
-    return np.median(stacked, axis=0).astype(np.float32)
+    hist /= float(total)
+    s_mean = float(hsv[:, :, 1].mean() / 255.0)
+    v_mean = float(hsv[:, :, 2].mean() / 255.0)
+    return np.concatenate([hist, np.array([s_mean, v_mean], dtype=np.float32)])
 
 
-def _color_similarity(
-    anchor_hist: Optional[np.ndarray],
-    anchor_sv: Optional[np.ndarray],
-    anchor_mean: Optional[np.ndarray],
-    cand_hist: Optional[np.ndarray],
-    cand_sv: Optional[np.ndarray],
-    cand_mean: Optional[np.ndarray],
-) -> float:
-    components: List[Tuple[float, float]] = []
-    if anchor_hist is not None and cand_hist is not None:
-        hist_sim = 1.0 - 0.5 * float(np.abs(anchor_hist - cand_hist).sum())
-        components.append((float(np.clip(hist_sim, 0.0, 1.0)), 0.6))
-    if anchor_sv is not None and cand_sv is not None:
-        sv_diff = np.abs(anchor_sv - cand_sv).mean()
-        sv_sim = float(np.clip(1.0 - sv_diff, 0.0, 1.0))
-        components.append((sv_sim, 0.2))
-    if anchor_mean is not None and cand_mean is not None:
-        mean_diff = float(np.abs(anchor_mean - cand_mean).mean())
-        mean_sim = float(np.clip(1.0 - mean_diff, 0.0, 1.0))
-        components.append((mean_sim, 0.2))
-    if not components:
-        return 0.0
-    weight_sum = sum(w for _, w in components)
-    if weight_sum <= 1e-6:
-        return float(np.mean([c for c, _ in components]))
-    return float(sum(c * w for c, w in components) / weight_sum)
+def _color_vector(
+    frame: np.ndarray,
+    bb: Tuple[int, int, int, int],
+    bins: int,
+) -> Optional[np.ndarray]:
+    x, y, w, h = bb
+    roi = frame[y : y + h, x : x + w]
+    if roi.size == 0:
+        return None
+    thirds = max(1, h // 3)
+    segments = [
+        roi[0:thirds, :, :],  # head/fine
+        roi[thirds : min(2 * thirds, h), :, :],  # torso
+        roi[min(2 * thirds, h) : h, :, :],  # pants
+    ]
+    vectors: List[np.ndarray] = []
+    for seg in segments:
+        vec = _hue_hist(seg, bins)
+        if vec is None:
+            return None
+        vectors.append(vec)
+    return np.concatenate(vectors).astype(np.float32)
 
 
-def _shape_similarity(
-    anchor_shape: Optional[np.ndarray],
-    cand_shape: Optional[np.ndarray],
-) -> float:
-    if anchor_shape is None or cand_shape is None:
-        return 0.0
-    diff = np.abs(anchor_shape - cand_shape).sum()
-    return float(np.clip(1.0 - 0.5 * diff, 0.0, 1.0))
+def _color_distance(vec: Optional[np.ndarray], seed: Optional[np.ndarray]) -> float:
+    if vec is None or seed is None:
+        return float("inf")
+    diff = vec - seed
+    return float(np.linalg.norm(diff))
 
 
-# ---------------------------------------------------------------------------
-# Public helper preserved from legacy tracker
-# ---------------------------------------------------------------------------
-
-
-def hs_hist_from_roi_bgr(roi_bgr: np.ndarray):
-    """Public helper used by tests/pipeline to build portrait histograms."""
+def hs_hist_from_roi_bgr(roi_bgr: np.ndarray, bins: int = 16) -> Optional[np.ndarray]:
+    """Backward compatible helper for tests/tools."""
     if roi_bgr is None or roi_bgr.size == 0:
         return None
     hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
-    s = hsv[:, :, 1]
-    v = hsv[:, :, 2]
-    mask = (s >= 35) & (v >= 35)
-    mask_u8 = mask.astype(np.uint8) * 255
-    hist = cv2.calcHist([hsv], [0, 1], mask_u8, [24, 24], [0, 180, 0, 256])
-    hist = hist.astype(np.float32)
-    total = float(hist.sum())
+    hist = cv2.calcHist([hsv], [0], None, [bins], [0, 180]).astype(np.float32).flatten()
+    total = hist.sum()
     if total <= 1e-6:
         return None
-    hist /= total
+    hist /= float(total)
     return hist
 
 
-# ---------------------------------------------------------------------------
-# Identity tracker main class
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------- #
+# Configuration
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class IdentityTrackerConfig:
+    """Tunable knobs for the Hungarian based identity tracker."""
+
+    assoc_alpha: float = 0.55
+    assoc_beta: float = 0.35
+    assoc_gamma: float = 0.10
+    freeze_iou: float = 0.65
+    freeze_frames: int = 6
+    cooldown_frames: int = 12
+    flip_guard_frames: int = 8
+    ema_tau: float = 12.0
+    hist_bins: int = 16
+    ttl_frames: int = 90
+    round_start_grace: int = 18
+    seed_bias: float = 0.28  # how strongly we pull towards the spawn side
+    min_confidence: float = 0.35
+    anchor_samples_min: int = 4
+    anchor_samples_max: int = 6
+    anchor_min_conf: float = 0.35
+    anchor_max_iou: float = 0.30
+    color_part_weights: Tuple[float, float, float] = (0.5, 0.3, 0.2)
+    id_w_color: float = 0.7
+    id_w_shape: float = 0.3
+    strict_policy: str = "infinite"
+    seed_check_interval_frames: int = 30
+    seed_margin: float = 0.15
+
+    @classmethod
+    def from_env(cls) -> "IdentityTrackerConfig":
+        def _float(name: str, default: float) -> float:
+            try:
+                return float(os.environ.get(name, default))
+            except Exception:
+                return default
+
+        def _int(name: str, default: int) -> int:
+            try:
+                return int(os.environ.get(name, default))
+            except Exception:
+                return default
+
+        return cls(
+            assoc_alpha=_float("SF3_ID_ASSOC_ALPHA", cls.assoc_alpha),
+            assoc_beta=_float("SF3_ID_ASSOC_BETA", cls.assoc_beta),
+            assoc_gamma=_float("SF3_ID_ASSOC_GAMMA", cls.assoc_gamma),
+            freeze_iou=_float("SF3_ID_FREEZE_IOU", cls.freeze_iou),
+            freeze_frames=_int("SF3_ID_FREEZE_FRAMES", cls.freeze_frames),
+            cooldown_frames=_int("SF3_ID_COOLDOWN_FRAMES", cls.cooldown_frames),
+            flip_guard_frames=_int("SF3_ID_FLIP_GUARD_FRAMES", cls.flip_guard_frames),
+            ema_tau=_float("SF3_ID_EMA_TAU", cls.ema_tau),
+            hist_bins=_int("SF3_ID_HIST_BINS", cls.hist_bins),
+            ttl_frames=_int("SF3_ID_TTL_FRAMES", cls.ttl_frames),
+            round_start_grace=_int("SF3_ID_ROUND_GRACE_FRAMES", cls.round_start_grace),
+            seed_bias=_float("SF3_ID_SEED_BIAS", cls.seed_bias),
+            min_confidence=_float("SF3_ID_MIN_CONF", cls.min_confidence),
+            anchor_samples_min=_int("SF3_ID_ANCHOR_MIN", cls.anchor_samples_min),
+            anchor_samples_max=_int("SF3_ID_ANCHOR_MAX", cls.anchor_samples_max),
+            anchor_min_conf=_float("SF3_ID_ANCHOR_MIN_CONF", cls.anchor_min_conf),
+            anchor_max_iou=_float("SF3_ID_ANCHOR_MAX_IOU", cls.anchor_max_iou),
+            seed_check_interval_frames=_int(
+                "SF3_ID_SEED_CHECK_FRAMES", cls.seed_check_interval_frames
+            ),
+            seed_margin=_float("SF3_ID_SEED_MARGIN", cls.seed_margin),
+        )
+
+
+@dataclass
+class NormalizedDetection:
+    bb: Tuple[int, int, int, int]
+    conf: float
+    center: Tuple[float, float]
+    color_vec: Optional[np.ndarray]
+    index: int
+
+
+# --------------------------------------------------------------------------- #
+# Legacy identity tracker with Hungarian association
+# --------------------------------------------------------------------------- #
 
 
 class LegacyIdentityTracker:
+    cfg: IdentityTrackerConfig
+
     def __init__(self, config: Optional[IdentityTrackerConfig] = None) -> None:
-        self.cfg = config or IdentityTrackerConfig.from_env()
-        self._i_am_p1: bool = True
+        self.cfg = config or IdentityTrackerConfig()
+        self._i_am_p1 = True
         self.reset()
 
-    # ------------------------------------------------------------------ State
+    # ------------------------------------------------------------------ API helpers
     def reset(self) -> None:
-        self.inited = False
-        self.palette_locked = False
         self.bb_p1: Optional[Tuple[int, int, int, int]] = None
         self.bb_p2: Optional[Tuple[int, int, int, int]] = None
-        self._anchor_self: Optional[Anchor] = None
-        self._anchor_opp: Optional[Anchor] = None
-        self._self_samples: List[SampleFeature] = []
-        self._opp_samples: List[SampleFeature] = []
-        self._frame_counter = 0
-        self._uncertain_streak = 0
-        self._contradictory_streak = 0
+        self.inited = False
+        self.palette_locked = False
+        self._frame_width = 384
+        self._frame_height = 224
+        self._frame_index = 0
+        self._round_grace_remaining = self.cfg.round_start_grace
+        self._cooldown_frames_remaining = 0
+        self._freeze_frames_remaining = 0
+        self._flip_guard_counter = 0
+        self._swap_guard_blocks = 0
+        self._last_assignment: Dict[str, Optional[int]] = {"self": None, "opp": None}
+        self._last_bb: Dict[str, Optional[Tuple[int, int, int, int]]] = {
+            "self": None,
+            "opp": None,
+        }
+        self._ema: Dict[str, Optional[np.ndarray]] = {"self": None, "opp": None}
+        self._ema_last_seen: Dict[str, int] = {"self": 0, "opp": 0}
+        self._side_seed = {"self": 0.28, "opp": 0.72}
+        self._seed_color: Dict[str, Optional[np.ndarray]] = {
+            "self": None,
+            "opp": None,
+        }
+        self._seed_check_interval_frames = max(
+            1, int(self.cfg.seed_check_interval_frames)
+        )
+        self._seed_margin = float(self.cfg.seed_margin)
+        self._last_seed_check_frame = 0
         self._stable_frames = 0
-        self._last_self_bb: Optional[Tuple[int, int, int, int]] = None
-        self._last_opp_bb: Optional[Tuple[int, int, int, int]] = None
-        self._last_scores: Dict[str, float] = {}
-        self._last_trace: Dict[str, Any] = {}
-        self._last_switch_ts: float = 0.0
-        self._cooldown_until: float = 0.0
-        self._switch_count: int = 0
-        self._last_assignment_valid = False
-        self._anchors_ready = False
-        self._seed_prefers_left = True
+        self._last_trace: Dict[str, Any] = {"decision": "reset"}
+        self._cost_gap_history: List[float] = []
+        self._last_switch_frame = -(10**9)
+        self._swap_count = 0
 
-    # ---------------------------------------------------------------- Perspective
     def set_perspective(self, i_am_p1: bool) -> None:
         self._i_am_p1 = bool(i_am_p1)
-        self._seed_prefers_left = bool(i_am_p1)
+        left_seed = 0.25
+        right_seed = 0.75
+        if self._i_am_p1:
+            self._side_seed = {"self": left_seed, "opp": right_seed}
+        else:
+            self._side_seed = {"self": right_seed, "opp": left_seed}
 
-    # ---------------------------------------------------------------- Readiness
     def ready_for_policy(self) -> bool:
-        return self.inited and self.palette_locked
+        return self.palette_locked
 
-    # ---------------------------------------------------------------- Telemetry
     @property
     def last_trace(self) -> Dict[str, Any]:
-        return dict(self._last_trace)
+        return self._last_trace
 
-    # ---------------------------------------------------------------- Internals
+    # ------------------------------------------------------------------ Main update
+    def update(
+        self,
+        frame_bgr: np.ndarray,
+        detections: Sequence[Any],
+        *_,
+    ) -> Tuple[
+        Optional[Tuple[int, int, int, int]],
+        Optional[Tuple[int, int, int, int]],
+        bool,
+    ]:
+        if frame_bgr is None or frame_bgr.size == 0:
+            self._last_trace = {"decision": "no_frame"}
+            return self.bb_p1, self.bb_p2, self.inited
+
+        self._frame_height, self._frame_width = frame_bgr.shape[:2]
+        self._frame_index += 1
+
+        round_grace_active = self._round_grace_remaining > 0
+        if round_grace_active:
+            self._round_grace_remaining -= 1
+
+        if self._cooldown_frames_remaining > 0:
+            self._cooldown_frames_remaining -= 1
+        if self._freeze_frames_remaining > 0:
+            self._freeze_frames_remaining -= 1
+        if self._flip_guard_counter > 0:
+            self._flip_guard_counter -= 1
+
+        dets = self._normalize_detections(frame_bgr, detections)
+        telemetry: Dict[str, Any] = {
+            "frame": self._frame_index,
+            "freeze_active": self._freeze_frames_remaining > 0,
+            "cooldown_frames": self._cooldown_frames_remaining,
+            "swap_guard_blocks": self._swap_guard_blocks,
+            "round_grace": self._round_grace_remaining,
+        }
+
+        if len(dets) < 2:
+            telemetry["decision"] = "insufficient"
+            self.palette_locked = self.palette_locked and len(dets) > 0
+            self._last_trace = telemetry
+            return self.bb_p1, self.bb_p2, self.inited
+
+        if (
+            self._freeze_frames_remaining > 0
+            and self._last_assignment["self"] is not None
+        ):
+            telemetry["decision"] = "freeze_keep"
+            telemetry["assignment_indices"] = (
+                self._last_assignment["self"],
+                self._last_assignment["opp"],
+            )
+            self._update_outputs(
+                self._last_bb["self"],
+                self._last_bb["opp"],
+            )
+            self._last_trace = telemetry
+            return self.bb_p1, self.bb_p2, self.inited
+
+        best = self._choose_assignment(dets)
+        best = self._enforce_color_seed(best)
+        if best is None:
+            telemetry["decision"] = "no_assignment"
+            self._last_trace = telemetry
+            return self.bb_p1, self.bb_p2, self.inited
+
+        telemetry["cost_matrix"] = best["matrix"]
+        telemetry["assignment_indices"] = best["indices"]
+        telemetry["cost_total"] = best["cost"]
+        if best.get("seed_forced"):
+            telemetry["seed_forced"] = True
+        if best["alternate_cost"] is not None:
+            telemetry["cost_alt"] = best["alternate_cost"]
+            gap = best["alternate_cost"] - best["cost"]
+            self._cost_gap_history.append(gap)
+            if len(self._cost_gap_history) > 120:
+                self._cost_gap_history = self._cost_gap_history[-120:]
+            if self._cost_gap_history:
+                sorted_gaps = sorted(self._cost_gap_history)
+                mid_idx = max(0, int(len(sorted_gaps) * 0.5) - 1)
+                p95_idx = max(0, int(len(sorted_gaps) * 0.95) - 1)
+                telemetry["gap_p50"] = float(sorted_gaps[mid_idx])
+                telemetry["gap_p95"] = float(sorted_gaps[p95_idx])
+
+        requested_swap = self._is_swap_requested(best["indices"])
+        swap_block_reason: Optional[str] = None
+
+        if requested_swap:
+            if self._cooldown_frames_remaining > 0:
+                swap_block_reason = "cooldown"
+            elif round_grace_active:
+                swap_block_reason = "round_grace"
+            elif self._flip_guard_counter > 0:
+                swap_block_reason = "flip_guard"
+
+        if swap_block_reason is not None:
+            telemetry["decision"] = f"swap_blocked_{swap_block_reason}"
+            self._swap_guard_blocks += 1
+            telemetry["swap_guard_blocks"] = self._swap_guard_blocks
+            telemetry["assignment_indices"] = (
+                self._last_assignment["self"],
+                self._last_assignment["opp"],
+            )
+            self._update_outputs(self._last_bb["self"], self._last_bb["opp"])
+            self._last_trace = telemetry
+            return self.bb_p1, self.bb_p2, self.inited
+
+        if requested_swap:
+            telemetry["decision"] = "swap"
+            self._cooldown_frames_remaining = self.cfg.cooldown_frames
+            self._flip_guard_counter = self.cfg.flip_guard_frames
+            self._last_switch_frame = self._frame_index
+            self._swap_count += 1
+        else:
+            telemetry["decision"] = "keep"
+
+        self._apply_assignment(best, frame_bgr, telemetry)
+
+        self._stable_frames = self._stable_frames + 1 if not requested_swap else 0
+        if (
+            not self.palette_locked
+            and self._stable_frames >= self.cfg.flip_guard_frames
+        ):
+            self.palette_locked = True
+        self.inited = True
+        telemetry["palette_locked"] = self.palette_locked
+        telemetry["swap_count"] = self._swap_count
+        self._last_trace = telemetry
+        return self.bb_p1, self.bb_p2, self.inited
+
+    # ------------------------------------------------------------------ internals
     def _normalize_detections(
         self,
-        dets: Sequence[Any],
-        frame_shape: Tuple[int, int],
+        frame_bgr: np.ndarray,
+        detections: Sequence[Any],
     ) -> List[NormalizedDetection]:
-        h, w = frame_shape
-        out: List[NormalizedDetection] = []
-        for det in dets or []:
-            if det is None:
+        height, width = frame_bgr.shape[:2]
+        norm: List[NormalizedDetection] = []
+        for idx, det in enumerate(detections):
+            bb = det.get("bb") or det.get("bbox")
+            if not isinstance(bb, (list, tuple)) or len(bb) < 4:
                 continue
-            bb: Optional[Tuple[float, float, float, float]] = None
-            conf = 0.0
-            label: Optional[str] = None
-            cls_id: Optional[int] = None
-            if isinstance(det, dict):
-                bb = det.get("bb") or det.get("bbox") or det.get("rect")
-                conf = float(det.get("conf", 0.0))
-                label = str(det.get("cls", "fighter")).lower()
-                cls_id = det.get("cls_id", det.get("cls"))
+            conf = float(det.get("conf", 0.0))
+            if conf < self.cfg.min_confidence:
+                continue
+            clip = _clip_bb(bb, width, height)
+            cx, cy = _center(clip)
+            color_vec = _color_vector(frame_bgr, clip, self.cfg.hist_bins)
+            norm.append(
+                NormalizedDetection(
+                    bb=clip,
+                    conf=conf,
+                    center=(cx, cy),
+                    color_vec=color_vec,
+                    index=idx,
+                )
+            )
+
+        # ---- CAMBIO: durante warm-up sembramos por lado (izquierda/derecha) ----
+        if self._round_grace_remaining > 0:
+            # Orden por X ascendente (izquierda primero)
+            norm.sort(key=lambda d: d.center[0])
+        else:
+            # Comportamiento previo: confianza descendente
+            norm.sort(key=lambda d: d.conf, reverse=True)
+
+        return norm[:4]
+
+    def _association_cost(
+        self,
+        identity: str,
+        det: NormalizedDetection,
+    ) -> float:
+        last_bb = self._last_bb[identity]
+        iou = _bb_iou(det.bb, last_bb)
+        ema = self._ema[identity]
+        if det.color_vec is None or ema is None:
+            color_dist = 1.0
+        else:
+            diff = det.color_vec - ema
+            color_dist = float(np.linalg.norm(diff))
+        norm_x = det.center[0] / max(1.0, float(self._frame_width))
+        delta_side = abs(norm_x - self._side_seed[identity])
+        cost = (
+            self.cfg.assoc_alpha * (1.0 - iou)
+            + self.cfg.assoc_beta * color_dist
+            + self.cfg.assoc_gamma * delta_side
+        )
+        return float(cost)
+
+    def _choose_assignment(
+        self, dets: List[NormalizedDetection]
+    ) -> Optional[Dict[str, Any]]:
+        best: Optional[Dict[str, Any]] = None
+        best_cost = float("inf")
+        for first, second in combinations(range(len(dets)), 2):
+            pair = [dets[first], dets[second]]
+            matrix = [
+                [
+                    self._association_cost("self", pair[0]),
+                    self._association_cost("self", pair[1]),
+                ],
+                [
+                    self._association_cost("opp", pair[0]),
+                    self._association_cost("opp", pair[1]),
+                ],
+            ]
+            perm_keep = matrix[0][0] + matrix[1][1]
+            perm_swap = matrix[0][1] + matrix[1][0]
+            if perm_keep <= perm_swap:
+                cost = perm_keep
+                indices = (pair[0].index, pair[1].index)
+                alt = perm_swap
             else:
-                if len(det) >= 2:
-                    bb = det[0]
-                    conf = float(det[1])
-                if len(det) >= 3:
-                    cls_id = det[2]
-            if bb is None:
-                continue
-            if label and "projectile" in label:
-                continue
-            if cls_id not in (None, 0, "0", "fighter"):
-                try:
-                    if int(cls_id) != 0:
-                        continue
-                except Exception:
-                    pass
-            if conf < 0.01:
-                continue
-            if len(bb) >= 4:
-                nx, ny, nw, nh = bb[:4]
-                if nw <= 1 or nh <= 1:
-                    continue
-                clipped = _clip_bb((nx, ny, nw, nh), w, h)
-                cx, cy = _center(clipped)
-                out.append(
-                    NormalizedDetection(
-                        bb=clipped,
-                        conf=conf,
-                        center=(cx, cy),
-                    )
-                )
-        out.sort(key=lambda d: d.conf, reverse=True)
-        return out[:2]
+                cost = perm_swap
+                indices = (pair[1].index, pair[0].index)
+                alt = perm_keep
+            if cost < best_cost:
+                best_cost = cost
+                best = {
+                    "pair": pair,
+                    "matrix": matrix,
+                    "indices": indices,
+                    "cost": cost,
+                    "alternate_cost": alt,
+                }
+        return best
 
-    def _sample_from_detection(
-        self, frame_bgr: np.ndarray, det: NormalizedDetection
-    ) -> SampleFeature:
-        # Micro-opt: convert/calc once per part using shared helper; fine uses looser thresholds.
-        torso_roi = _crop_part(frame_bgr, det.bb, "torso")
-        pants_roi = _crop_part(frame_bgr, det.bb, "pants")
-        fine_roi = _crop_part(frame_bgr, det.bb, "fine")
+    def _is_swap_requested(self, indices: Tuple[int, int]) -> bool:
+        if self._last_assignment["self"] is None:
+            return False
+        prev_self = self._last_assignment["self"]
+        prev_opp = self._last_assignment["opp"]
+        return not (indices[0] == prev_self and indices[1] == prev_opp)
 
-        torso_hist = torso_sv = torso_mean = None
-        if torso_roi is not None and torso_roi.size:
-            torso_hist, torso_sv, torso_mean = _hist_from_roi(
-                torso_roi,
-                bins=self.cfg.hist_bins,
-                sat_thresh=self.cfg.sat_thresh,
-                val_thresh=self.cfg.val_thresh,
-            )
+    def _capture_seed(
+        self,
+        det_self: NormalizedDetection,
+        det_opp: NormalizedDetection,
+    ) -> None:
+        if self._seed_color["self"] is None and det_self.color_vec is not None:
+            self._seed_color["self"] = det_self.color_vec.copy()
+        if self._seed_color["opp"] is None and det_opp.color_vec is not None:
+            self._seed_color["opp"] = det_opp.color_vec.copy()
 
-        pants_hist = pants_sv = pants_mean = None
-        if pants_roi is not None and pants_roi.size:
-            pants_hist, pants_sv, pants_mean = _hist_from_roi(
-                pants_roi,
-                bins=self.cfg.hist_bins,
-                sat_thresh=self.cfg.sat_thresh,
-                val_thresh=self.cfg.val_thresh,
-            )
-
-        fine_hist = fine_sv = fine_mean = None
-        if fine_roi is not None and fine_roi.size:
-            fine_hist, fine_sv, fine_mean = _hist_from_roi(
-                fine_roi,
-                bins=self.cfg.hist_bins,
-                sat_thresh=max(self.cfg.sat_thresh - 5, 8),
-                val_thresh=max(self.cfg.val_thresh - 5, 8),
-            )
-
-        shape = _shape_vector(det.bb)
-
-        return SampleFeature(
-            torso_hist=torso_hist,
-            torso_sv=torso_sv,
-            torso_mean=torso_mean,
-            pants_hist=pants_hist,
-            pants_sv=pants_sv,
-            pants_mean=pants_mean,
-            fine_hist=fine_hist,
-            fine_sv=fine_sv,
-            fine_mean=fine_mean,
-            shape=shape,
-        )
-
-    def _build_anchor(self, samples: Sequence[SampleFeature]) -> Anchor:
-        torso_hist = _median_or_none(
-            s.torso_hist for s in samples if s.torso_hist is not None
-        )
-        torso_sv = _median_or_none(
-            s.torso_sv for s in samples if s.torso_sv is not None
-        )
-        torso_mean = _median_or_none(
-            s.torso_mean for s in samples if s.torso_mean is not None
-        )
-        pants_hist = _median_or_none(
-            s.pants_hist for s in samples if s.pants_hist is not None
-        )
-        pants_sv = _median_or_none(
-            s.pants_sv for s in samples if s.pants_sv is not None
-        )
-        pants_mean = _median_or_none(
-            s.pants_mean for s in samples if s.pants_mean is not None
-        )
-        fine_hist = _median_or_none(
-            s.fine_hist for s in samples if s.fine_hist is not None
-        )
-        fine_sv = _median_or_none(s.fine_sv for s in samples if s.fine_sv is not None)
-        fine_mean = _median_or_none(
-            s.fine_mean for s in samples if s.fine_mean is not None
-        )
-        shape = _median_or_none(s.shape for s in samples if s.shape is not None)
-        if shape is None:
-            shape = np.array([0.5, 0.5], dtype=np.float32)
-        return Anchor(
-            torso_hist=torso_hist,
-            torso_sv=torso_sv,
-            torso_mean=torso_mean,
-            pants_hist=pants_hist,
-            pants_sv=pants_sv,
-            pants_mean=pants_mean,
-            fine_hist=fine_hist,
-            fine_sv=fine_sv,
-            fine_mean=fine_mean,
-            shape=shape,
-        )
-
-    def _score_candidate(self, anchor: Anchor, sample: SampleFeature) -> float:
-        weights = list(self.cfg.color_part_weights)
-        parts_available = []
-        torso_sim = _color_similarity(
-            anchor.torso_hist,
-            anchor.torso_sv,
-            anchor.torso_mean,
-            sample.torso_hist,
-            sample.torso_sv,
-            sample.torso_mean,
-        )
-        parts_available.append(torso_sim > 0.0)
-        pants_sim = _color_similarity(
-            anchor.pants_hist,
-            anchor.pants_sv,
-            anchor.pants_mean,
-            sample.pants_hist,
-            sample.pants_sv,
-            sample.pants_mean,
-        )
-        parts_available.append(pants_sim > 0.0)
-        fine_sim = _color_similarity(
-            anchor.fine_hist,
-            anchor.fine_sv,
-            anchor.fine_mean,
-            sample.fine_hist,
-            sample.fine_sv,
-            sample.fine_mean,
-        )
-        parts_available.append(fine_sim > 0.0)
-        color_scores = [torso_sim, pants_sim, fine_sim]
-        weighted_color = 0.0
-        weight_sum = 0.0
-        for w, sim, present in zip(weights, color_scores, parts_available):
-            if present or not self.cfg.allow_missing_parts:
-                weighted_color += w * sim
-                weight_sum += (
-                    w if present else w * float(not self.cfg.allow_missing_parts)
-                )
-        if weight_sum > 0:
-            color_score = weighted_color / weight_sum
-        else:
-            color_score = 0.0
-        shape_score = _shape_similarity(anchor.shape, sample.shape)
-        return float(
-            self.cfg.mix_color_weight * color_score
-            + self.cfg.mix_shape_weight * shape_score
-        )
-
-    def _seed_indices(self, dets: Sequence[NormalizedDetection]) -> Tuple[int, int]:
-        if len(dets) < 2:
-            raise ValueError("seed requires two detections")
-        sorted_idx = sorted(range(len(dets)), key=lambda i: dets[i].center[0])
-        if self._seed_prefers_left:
-            self_idx = sorted_idx[0]
-            opp_idx = sorted_idx[-1]
-        else:
-            self_idx = sorted_idx[-1]
-            opp_idx = sorted_idx[0]
-        return self_idx, opp_idx
-
-    def _indices_from_history(
-        self, dets: Sequence[NormalizedDetection]
-    ) -> Tuple[int, int]:
-        if len(dets) < 2:
-            raise ValueError("history matching requires two detections")
-        if self._last_self_bb is None or self._last_opp_bb is None:
-            return self._seed_indices(dets)
-        combos = [(0, 1), (1, 0)]
-        best = combos[0]
-        best_score = -1e9
-        for self_idx, opp_idx in combos:
-            d_self = dets[self_idx]
-            d_opp = dets[opp_idx]
-            score = _bb_iou(d_self.bb, self._last_self_bb) + _bb_iou(
-                d_opp.bb, self._last_opp_bb
-            )
-            if score > best_score:
-                best_score = score
-                best = (self_idx, opp_idx)
-        if best_score > 1e-4:
+    def _enforce_color_seed(
+        self, best: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        if best is None:
+            return None
+        if self._seed_color["self"] is None or self._seed_color["opp"] is None:
             return best
-        # fallback to squared distance if IOU inconclusive
-        last_self_center = _center(self._last_self_bb)
-        last_opp_center = _center(self._last_opp_bb)
-        dist_scores = []
-        for self_idx, opp_idx in combos:
-            sc = dets[self_idx].center
-            oc = dets[opp_idx].center
-            score = -_sq_distance(sc, last_self_center) - _sq_distance(
-                oc, last_opp_center
-            )
-            dist_scores.append((score, (self_idx, opp_idx)))
-        dist_scores.sort(key=lambda x: x[0], reverse=True)
-        return dist_scores[0][1]
+        if (
+            self._frame_index - self._last_seed_check_frame
+            < self._seed_check_interval_frames
+        ):
+            return best
 
-    def _set_outputs(
+        pair = best.get("pair")
+        indices = best.get("indices")
+        if pair is None or len(pair) != 2 or indices is None or len(indices) != 2:
+            self._last_seed_check_frame = self._frame_index
+            return best
+
+        lookup = {pair[0].index: pair[0], pair[1].index: pair[1]}
+        det_self = lookup.get(indices[0])
+        det_opp = lookup.get(indices[1])
+        if (
+            det_self is None
+            or det_opp is None
+            or det_self.color_vec is None
+            or det_opp.color_vec is None
+        ):
+            self._last_seed_check_frame = self._frame_index
+            return best
+
+        seed_self = self._seed_color["self"]
+        seed_opp = self._seed_color["opp"]
+        if seed_self is None or seed_opp is None:
+            self._last_seed_check_frame = self._frame_index
+            return best
+
+        cost_keep = _color_distance(det_self.color_vec, seed_self) + _color_distance(
+            det_opp.color_vec, seed_opp
+        )
+
+        # Evaluate swapped hypothesis
+        cost_swap = _color_distance(det_opp.color_vec, seed_self) + _color_distance(
+            det_self.color_vec, seed_opp
+        )
+
+        forced = False
+        if cost_swap + self._seed_margin < cost_keep:
+            new_best = dict(best)
+            new_best["indices"] = (indices[1], indices[0])
+            new_best["seed_forced"] = True
+            best = new_best
+            forced = True
+
+        self._last_seed_check_frame = self._frame_index
+        if forced:
+            dbg.cat("info_elena").every(1).log(
+                "seed_enforce",
+                frame=self._frame_index,
+                cost_keep=cost_keep,
+                cost_swap=cost_swap,
+            )
+        return best
+
+    def _apply_assignment(
+        self,
+        best: Dict[str, Any],
+        frame_bgr: np.ndarray,
+        telemetry: Dict[str, Any],
+    ) -> None:
+        # ---------------------- CAMBIO CLAVE ----------------------
+        # Respetar los índices devueltos por el evaluador (perm_keep/perm_swap)
+        pair = best["pair"]
+        idx_self, idx_opp = best.get("indices", (pair[0].index, pair[1].index))
+
+        # Mapear índices -> elementos del par
+        if idx_self == pair[0].index and idx_opp == pair[1].index:
+            det_self, det_opp = pair[0], pair[1]
+        elif idx_self == pair[1].index and idx_opp == pair[0].index:
+            det_self, det_opp = pair[1], pair[0]  # swap efectivo
+        else:
+            # Fallback robusto por si vienen índices inesperados
+            by_idx = {pair[0].index: pair[0], pair[1].index: pair[1]}
+            det_self = by_idx.get(idx_self, pair[0])
+            det_opp = by_idx.get(idx_opp, pair[1])
+        # ----------------------------------------------------------
+
+        self._last_assignment = {"self": idx_self, "opp": idx_opp}
+        self._capture_seed(det_self, det_opp)
+
+        self._update_outputs(det_self.bb, det_opp.bb)
+        self._update_freeze(det_self.bb, det_opp.bb)
+
+        if det_self.color_vec is not None:
+            self._update_ema("self", det_self.color_vec)
+        if det_opp.color_vec is not None:
+            self._update_ema("opp", det_opp.color_vec)
+        self._decay_ema()
+
+        prev_self_bb = self._last_bb["self"]
+        prev_opp_bb = self._last_bb["opp"]
+        telemetry["self_center"] = det_self.center
+        telemetry["opp_center"] = det_opp.center
+        telemetry["self_iou"] = _bb_iou(det_self.bb, prev_self_bb)
+        telemetry["opp_iou"] = _bb_iou(det_opp.bb, prev_opp_bb)
+        telemetry["ema_age_self"] = self._frame_index - self._ema_last_seen["self"]
+        telemetry["ema_age_opp"] = self._frame_index - self._ema_last_seen["opp"]
+        telemetry["assignment_indices"] = (
+            self._last_assignment["self"],
+            self._last_assignment["opp"],
+        )
+
+        self._last_bb["self"] = det_self.bb
+        self._last_bb["opp"] = det_opp.bb
+
+        # (Opcional) aviso si durante warm-up P1 no queda a la izquierda
+        if self._round_grace_remaining > 0 and self.bb_p1 and self.bb_p2:
+            if self.bb_p1[0] > self.bb_p2[0]:
+                dbg.warn(
+                    "[legacy][warmup] P1 no quedó a la izquierda en f=%d",
+                    self._frame_index,
+                )
+
+    def _update_outputs(
         self,
         self_bb: Optional[Tuple[int, int, int, int]],
         opp_bb: Optional[Tuple[int, int, int, int]],
     ) -> None:
-        self._last_self_bb = self_bb
-        self._last_opp_bb = opp_bb
-        self._last_assignment_valid = self_bb is not None and opp_bb is not None
         if self._i_am_p1:
             self.bb_p1 = self_bb
             self.bb_p2 = opp_bb
@@ -680,312 +684,35 @@ class LegacyIdentityTracker:
             self.bb_p1 = opp_bb
             self.bb_p2 = self_bb
 
-    # ------------------------------------------------------------------ Update
-    def update(
+    def _update_freeze(
         self,
-        frame_bgr: np.ndarray,
-        detections: Sequence[Any],
-        face_p1_hist: Any = None,
-        face_p2_hist: Any = None,
-    ) -> Tuple[
-        Optional[Tuple[int, int, int, int]], Optional[Tuple[int, int, int, int]], bool
-    ]:
-        # NOTE: face_* args are ignored (legacy signature for compatibility).
-        if frame_bgr is None or frame_bgr.size == 0:
-            self._last_trace = {"decision": "no_frame"}
-            return self.bb_p1, self.bb_p2, self.inited
+        self_bb: Optional[Tuple[int, int, int, int]],
+        opp_bb: Optional[Tuple[int, int, int, int]],
+    ) -> None:
+        # Congelamiento deshabilitado: siempre reiniciamos el contador.
+        self._freeze_frames_remaining = 0
 
-        self._frame_counter += 1
-        now = time.time()  # compute once; reuse everywhere below
-
-        dets = self._normalize_detections(detections, frame_bgr.shape[:2])
-        telemetry: Dict[str, Any] = {
-            "frame": self._frame_counter,
-            "anchors_ready": self._anchors_ready,
-            "uncertain_streak": self._uncertain_streak,
-            "contradictory_streak": self._contradictory_streak,
-            "cooldown_remaining": max(0.0, self._cooldown_until - now),
-            # always expose (tests/tools rely on it)
-            "switch_count": self._switch_count,
-        }
-
-        if len(dets) < 2:
-            telemetry.update(
-                {
-                    "decision": "insufficient",
-                    "det_count": len(dets),
-                }
-            )
-            self._uncertain_streak = min(
-                self._uncertain_streak + 1, self.cfg.reanchor_trigger_frames
-            )
-            self._contradictory_streak = 0
-            self._stable_frames = 0
-            self.palette_locked = (
-                self.inited and self._stable_frames >= self.cfg.lock_after_stable_frames
-            )
-            self._last_trace = telemetry
-            return self.bb_p1, self.bb_p2, self.inited
-
-        pair_iou = _bb_iou(dets[0].bb, dets[1].bb)
-        telemetry["pair_iou"] = pair_iou
-
-        if not self._anchors_ready:
-            self_idx, opp_idx = self._seed_indices(dets)
-            det_self = dets[self_idx]
-            det_opp = dets[opp_idx]
-            if (
-                det_self.conf >= self.cfg.anchor_min_conf
-                and det_opp.conf >= self.cfg.anchor_min_conf
-                and pair_iou <= self.cfg.anchor_max_iou
-            ):
-                sample_self = self._sample_from_detection(frame_bgr, det_self)
-                sample_opp = self._sample_from_detection(frame_bgr, det_opp)
-
-                self._self_samples.append(sample_self)
-                self._opp_samples.append(sample_opp)
-                telemetry["anchors_collected"] = (
-                    len(self._self_samples),
-                    len(self._opp_samples),
-                )
-                dbg.debug(
-                    "id.anchor.collect",
-                    samples_me=len(self._self_samples),
-                    samples_opp=len(self._opp_samples),
-                )
-                if len(self._self_samples) > self.cfg.anchor_samples_max:
-                    self._self_samples = self._self_samples[
-                        -self.cfg.anchor_samples_max :
-                    ]
-                if len(self._opp_samples) > self.cfg.anchor_samples_max:
-                    self._opp_samples = self._opp_samples[
-                        -self.cfg.anchor_samples_max :
-                    ]
-                if (
-                    len(self._self_samples) >= self.cfg.anchor_samples_min
-                    and len(self._opp_samples) >= self.cfg.anchor_samples_min
-                ):
-                    self._anchor_self = self._build_anchor(self._self_samples)
-                    self._anchor_opp = self._build_anchor(self._opp_samples)
-                    self._anchors_ready = True
-                    self.inited = True
-                    self._stable_frames = 0
-                    self._uncertain_streak = 0
-                    self._contradictory_streak = 0
-                    self._switch_count = 0
-                    dbg.info(
-                        "id.anchor.ready",
-                        samples=len(self._self_samples),
-                        mins=self.cfg.anchor_samples_min,
-                    )
-            telemetry.setdefault("decision", "anchoring")
-            self._set_outputs(det_self.bb, det_opp.bb)
-            self.palette_locked = False
-            self._last_trace = telemetry
-            return self.bb_p1, self.bb_p2, self.inited
-
-        # Anchors ready -------------------------------------------------------
-        self_idx, opp_idx = self._indices_from_history(dets)
-        det_self = dets[self_idx]
-        det_opp = dets[opp_idx]
-        if self._anchor_self is None or self._anchor_opp is None:
-            dbg.error("id.anchor.missing", ready=self._anchors_ready)
-            telemetry["decision"] = "error"
-            self._last_trace = telemetry
-            return self.bb_p1, self.bb_p2, self.inited
-
-        anchor_self = self._anchor_self
-        anchor_opp = self._anchor_opp
-
-        sample_self = self._sample_from_detection(frame_bgr, det_self)
-        sample_opp = self._sample_from_detection(frame_bgr, det_opp)
-
-        score_self_self_initial = self._score_candidate(anchor_self, sample_self)
-        score_self_alt_initial = self._score_candidate(anchor_self, sample_opp)
-        score_opp_self_initial = self._score_candidate(anchor_opp, sample_self)
-        score_opp_opp_initial = self._score_candidate(anchor_opp, sample_opp)
-        just_switched = False
-
-        # --- Pre-swap by body anchors (post-anchoring evaluation)
-        if (
-            score_self_alt_initial - score_self_self_initial
-        ) > self.cfg.anchor_pre_swap_margin and (
-            score_opp_self_initial - score_opp_opp_initial
-        ) > self.cfg.anchor_pre_swap_margin:
-            telemetry["anchor_pre_swap"] = True
-            self_idx, opp_idx = opp_idx, self_idx
-            det_self, det_opp = det_opp, det_self
-            sample_self, sample_opp = sample_opp, sample_self
-            # Treat as real switch (reuse 'now')
-            self._last_switch_ts = now
-            self._cooldown_until = now + self.cfg.cooldown_seconds
-            self._switch_count += 1
-            self._uncertain_streak = 0
-            self._contradictory_streak = 0
-            self._stable_frames = 1
-            telemetry["switch_count"] = self._switch_count
-            telemetry["decision"] = "switch"
-            # confidence will be set after re-scoring
-            just_switched = True
-
-        # Re-score after potential pre-swap
-        score_self_self = self._score_candidate(anchor_self, sample_self)
-        score_opp_self = self._score_candidate(anchor_opp, sample_self)
-        score_self_opp = self._score_candidate(anchor_self, sample_opp)
-        score_opp_opp = self._score_candidate(anchor_opp, sample_opp)
-
-        score_h0 = score_self_self + score_opp_opp
-        score_h1 = score_self_opp + score_opp_self
-        gap = score_h0 - score_h1
-        swap_gap = score_h1 - score_h0
-        can_instant_swap = (now >= self._cooldown_until) or (
-            not self._last_assignment_valid
-        )
-        if (
-            score_h1 > score_h0
-            and swap_gap > self.cfg.anchor_force_swap_margin
-            and can_instant_swap
-        ):
-            telemetry["instant_swap"] = True
-            self_idx, opp_idx = opp_idx, self_idx
-            det_self = dets[self_idx]
-            det_opp = dets[opp_idx]
-            sample_self, sample_opp = sample_opp, sample_self
-            score_self_self = self._score_candidate(anchor_self, sample_self)
-            score_opp_self = self._score_candidate(anchor_opp, sample_self)
-            score_self_opp = self._score_candidate(anchor_self, sample_opp)
-            score_opp_opp = self._score_candidate(anchor_opp, sample_opp)
-            score_h0 = score_self_self + score_opp_opp
-            score_h1 = score_self_opp + score_opp_self
-            gap = score_h0 - score_h1
-            swap_gap = score_h1 - score_h0
-            self._last_switch_ts = now
-            self._cooldown_until = now + self.cfg.cooldown_seconds
-            self._switch_count += 1
-            self._uncertain_streak = 0
-            self._contradictory_streak = 0
-            self._stable_frames = 1
-            telemetry["switch_count"] = self._switch_count
-            # reflect switch this frame
-            telemetry["decision"] = "switch"
-            telemetry["identity_confidence"] = float(score_h1)
-            just_switched = True
-
-        # Telemetry scores and decision shell
-        tel = {
-            "score_h0": score_h0,
-            "score_h1": score_h1,
-            "gap_h0": gap,
-            "swap_gap": swap_gap,
-        }
-        if just_switched:
-            telemetry["identity_confidence"] = float(max(score_h0, score_h1))
+    def _update_ema(self, identity: str, vec: np.ndarray) -> None:
+        if self._ema[identity] is None:
+            self._ema[identity] = vec.copy()
         else:
-            tel["decision"] = "pending"
-        telemetry.update(tel)
-        self._last_scores = {"h0": score_h0, "h1": score_h1}
+            ema = self._ema[identity]
+            assert ema is not None
+            alpha = 1.0 / max(1.0, self.cfg.ema_tau)
+            ema += alpha * (vec - ema)
+        self._ema_last_seen[identity] = self._frame_index
 
-        # Freeze logic
-        freeze = pair_iou >= self.cfg.iou_freeze
-        hard_freeze = pair_iou >= self.cfg.iou_freeze_hard
-        telemetry["freeze"] = freeze
-        already_switched = just_switched or (telemetry.get("decision") == "switch")
-
-        if freeze and self._last_assignment_valid and not already_switched:
-            self._set_outputs(det_self.bb, det_opp.bb)
-            telemetry["decision"] = "freeze"
-            telemetry["identity_confidence"] = score_h0
-            self._uncertain_streak = 0
-            self._contradictory_streak = 0
-            if hard_freeze:
-                telemetry["hard_freeze"] = True
-            self._stable_frames += 1
-            self.palette_locked = (
-                self.inited and self._stable_frames >= self.cfg.lock_after_stable_frames
-            )
-            telemetry["stable_frames"] = self._stable_frames
-            self._last_trace = telemetry
-            return self.bb_p1, self.bb_p2, self.inited
-
-        # Keep / Uncertain
-        if (gap >= self.cfg.gamma_decision) and not already_switched:
-            telemetry["decision"] = "keep"
-            telemetry["identity_confidence"] = score_h0
-            self._uncertain_streak = 0
-            self._contradictory_streak = 0
-            self._stable_frames += 1
-        elif not already_switched:
-            telemetry["decision"] = "uncertain"
-            telemetry["identity_confidence"] = max(score_h0, score_h1)
-            self._uncertain_streak = min(
-                self._uncertain_streak + 1, self.cfg.reanchor_trigger_frames
-            )
-            if gap <= -self.cfg.gamma_decision:
-                self._contradictory_streak = min(
-                    self._contradictory_streak + 1,
-                    self.cfg.reanchor_trigger_frames,
-                )
-            else:
-                self._contradictory_streak = 0
-            self._stable_frames = 0
-
-        telemetry["stable_frames"] = self._stable_frames
-        telemetry["uncertain_streak"] = self._uncertain_streak
-        telemetry["contradictory_streak"] = self._contradictory_streak
-
-        # Re-anchor trigger
-        should_switch = False
-        if (
-            self._uncertain_streak >= self.cfg.reanchor_trigger_frames
-            or self._contradictory_streak >= self.cfg.reanchor_trigger_frames
-        ):
-            recent_switch = (
-                self._last_switch_ts > 0.0
-                and (now - self._last_switch_ts) <= self.cfg.recent_switch_window
-            )
-            threshold = (
-                self.cfg.gamma_revert if recent_switch else self.cfg.gamma_recover
-            )
-            cooldown_active = now < self._cooldown_until and self._last_assignment_valid
-            telemetry["reanchor_threshold"] = threshold
-            telemetry["cooldown_active"] = cooldown_active
-            if swap_gap >= threshold and not cooldown_active:
-                should_switch = True
-
-        if should_switch:
-            telemetry["decision"] = "switch"
-            telemetry["identity_confidence"] = score_h1
-            self_idx, opp_idx = opp_idx, self_idx
-            det_self = dets[self_idx]
-            det_opp = dets[opp_idx]
-            self._last_switch_ts = now
-            self._cooldown_until = now + self.cfg.cooldown_seconds
-            self._switch_count += 1
-            self._uncertain_streak = 0
-            self._contradictory_streak = 0
-            self._stable_frames = 1
-            telemetry["switch_count"] = self._switch_count
-            dbg.warn(
-                "id.reanchor.switch",
-                swap_gap=float(swap_gap),
-                threshold=float(self.cfg.gamma_recover),
-            )
-
-        telemetry["uncertain_streak"] = self._uncertain_streak
-        telemetry["contradictory_streak"] = self._contradictory_streak
-        telemetry["stable_frames"] = self._stable_frames
-        self._set_outputs(det_self.bb, det_opp.bb)
-        self.palette_locked = (
-            self.inited and self._stable_frames >= self.cfg.lock_after_stable_frames
-        )
-        telemetry["palette_locked"] = self.palette_locked
-        telemetry["time_since_last_switch"] = (
-            0.0 if self._last_switch_ts == 0.0 else now - self._last_switch_ts
-        )
-        # cooldown remaining updated at the end (consistent with any switch this frame)
-        telemetry["cooldown_remaining"] = max(0.0, self._cooldown_until - now)
-        self._last_trace = telemetry
-        return self.bb_p1, self.bb_p2, self.inited
+    def _decay_ema(self) -> None:
+        for identity in ("self", "opp"):
+            if self._ema[identity] is None:
+                continue
+            if self._frame_index - self._ema_last_seen[identity] > self.cfg.ttl_frames:
+                self._ema[identity] = None
 
 
-__all__ = ["LegacyIdentityTracker", "hs_hist_from_roi_bgr", "IdentityTrackerConfig"]
+# Backwards compatibility alias expected by adapters
+__all__ = [
+    "IdentityTrackerConfig",
+    "LegacyIdentityTracker",
+    "hs_hist_from_roi_bgr",
+]

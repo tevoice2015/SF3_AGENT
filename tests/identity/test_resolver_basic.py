@@ -103,8 +103,8 @@ def test_shape_bias_prefers_previous_assignment() -> None:
         }
     )
     resolver = IdentityResolver(cfg, provider)
-    resolver._last_p1 = (10.0, 10.0, 20.0, 20.0)  # type: ignore[attr-defined]
-    resolver._last_p2 = (100.0, 100.0, 20.0, 20.0)  # type: ignore[attr-defined]
+    resolver._last_p1 = (10.0, 10.0, 20.0, 20.0)
+    resolver._last_p2 = (100.0, 100.0, 20.0, 20.0)
     sig_p1 = _anchor()
     sig_p2 = _anchor()
 

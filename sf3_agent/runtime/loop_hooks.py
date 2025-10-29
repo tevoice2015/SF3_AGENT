@@ -50,6 +50,12 @@ class RenderInputs:
     roi_m2: Any
     dets: Sequence[Any]
     projectiles: Sequence[Any]
+    detect_time_ms: float
+    hud_time_ms: float
+    observation_time_ms: float
+    policy_time_ms: float
+    input_time_ms: float
+    telemetry_debug_time_ms: float
 
 
 def render_debug_frame(
@@ -86,6 +92,12 @@ def render_debug_frame(
             p1bb=bbox_p1,
             p2bb=bbox_p2,
             projectiles=list(render_inputs.projectiles),
+            t_hud_ms=float(render_inputs.hud_time_ms),
+            t_obs_ms=float(render_inputs.observation_time_ms),
+            t_policy_ms=float(render_inputs.policy_time_ms),
+            t_input_ms=float(render_inputs.input_time_ms),
+            t_telemetry_ms=float(render_inputs.telemetry_debug_time_ms),
+            t_detect_ms=float(render_inputs.detect_time_ms),
             t_track_ms=float(getattr(tracking_artifacts, "tracking_time_ms", 0.0)),
             lock=lock,
         )

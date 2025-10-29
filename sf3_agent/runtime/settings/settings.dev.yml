@@ -1,65 +1,65 @@
-# Perfil DEV local — overrides sobre defaults.yml
+# sf3_agent/runtime/settings/settings.dev.yml    Local DEV profile overrides over defaults.yml
 profile: dev
 
+paths:
+  pipeline_log_path: ../runs/logs/pipeline_dev.jsonl
+
 video:
-  # Subcadena del título de la ventana a capturar (Fightcade / FBNeo / MAME, etc.)
-  target_window_title: "Street Fighter III 3rd Strike"
-  # Opcional: si usas bordes/escalares, puedes fijar resolución real capturada
-  # capture_width:  640
-  # capture_height: 480
+  # target_window_title: "Street Fighter III 3rd Strike"    # Substring of the window title to capture (Fightcade / FBNeo / MAME, etc.)
+  target_window_title: "Fightcade FBNeo"    # Substring of the window title to capture (Fightcade / FBNeo / MAME, etc.)
 
 detector:
-  backend: yolov8         # "mock" o "yolov8"
+  backend: yolov8           # "mock" or "yolov8"
   model_path: "C:\\Users\\Usuario\\Documents\\Programacion\\YOLO\\runs_v7\\train19\\weights\\best.pt"
-  device: 0               # GPU 0
+  device: 0                 # GPU 0
   imgsz: 384
   conf: 0.25
   iou: 0.50
-  half: true              # FP16 si tu GPU lo soporta
+  half: true                # FP16 if your GPU supports it
 
 tracker:
-  identity:
-    hard_anchor_min_samples: 4
-    swap_guard: true
   projectiles:
     enabled: true
 
 renderer:
-  enabled: true           # Habilita ventana “SF3 Debug” propia del renderer
+  enabled: true             # Enables the SF3 debug renderer window
 
 render:
   debug_overlay: true
-  save_png_every_n: 0     # 0 = no guardar; pon 30 para 1 captura cada 30 frames
+  save_png_every_n: 1       # 0 = disabled; set 30 to capture every 30 frames
   show_policy_action: true
 
 input:
-  backend: win32  # "win32" o "dxvk" o "mock"
-  rate_limit_cmds_per_sec: 120  # 0 desactiva el rate limiter
+  backend: win32            # "win32", "dxvk" or "mock"
+  rate_limit_cmds_per_sec: 120  # 0 disables the rate limiter
 
 policy:
-  name: scripted          # "scripted" | "ml" | "scripted_mod"
-  iam: P1                 # P1 o P2
+  name: scripted            # "scripted" | "ml" | "scripted_mod"
+  iam: P1                   # P1 or P2
 
 logging:
   python_unbuffered_hint: true
   level: INFO
 
-identity_backend: v2_shadow
+telemetry:
+  enabled: true
+  log_each_n_frames: 1
+
+identity_backend: legacy # legacy | v3
 
 identity:
-  anchor_samples_min: 6
-  anchor_samples_max: 12
-  anchor_min_conf: 0.55
-  anchor_max_iou: 0.12
-  jump_thresh: 0.05
-  u_delta: 0.22
-  color_part_weights: [0.5, 0.3, 0.2]
-  id_w_color: 0.7
-  id_w_shape: 0.3
-  id_cooldown_frames: 6
-  missing_part_penalty: 0.15
-  strict_policy: infinite
-  side_bias: 0.05
+  assoc_alpha: 0.55
+  assoc_beta: 0.35
+  assoc_gamma: 0.1
+  freeze_iou: 0.65
+  freeze_frames: 6
+  cooldown_frames: 12
+  flip_guard_frames: 8
+  hist_bins: 16
+  ema_tau: 12.0
+  ttl_frames: 90
+  round_start_grace: 18
+  min_confidence: 0.35
 
 round_gate:
   luma_thr: 6

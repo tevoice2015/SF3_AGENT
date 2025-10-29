@@ -55,7 +55,13 @@ class DebugRenderer:
         p1bb,
         p2bb,
         projectiles,
-        t_track_ms,
+        t_hud_ms=0.0,
+        t_obs_ms=0.0,
+        t_policy_ms=0.0,
+        t_input_ms=0.0,
+        t_telemetry_ms=0.0,
+        t_detect_ms=0.0,
+        t_track_ms=0.0,
         lock=0.0,
     ):
         # --- ROIs básicos
@@ -218,13 +224,49 @@ class DebugRenderer:
         )
 
         # --- Pie de panel
+        base_h = getattr(cfg, "base_h", vis.shape[0] if vis is not None else 0)
+        base_y = max(0, int(base_h) - 30)
+        info_color = (240, 240, 240)
+        if getattr(cfg, "debug", False):
+            dbg_lines = [
+                f"YOLO {t_detect_ms:.2f}ms",
+                f"Track {t_track_ms:.2f}ms",
+                f"HUD {t_hud_ms:.2f}ms",
+                f"Observation {t_obs_ms:.2f}ms",
+                f"Policy {t_policy_ms:.2f}ms",
+                f"Input {t_input_ms:.2f}ms",
+                f"Telemetry/Debug {t_telemetry_ms:.2f}ms",
+            ]
+            line_spacing = 12
+            for idx, text in enumerate(dbg_lines, start=1):
+                y_pos = base_y - line_spacing * (len(dbg_lines) - idx + 1)
+                y_pos = max(8, y_pos)
+                cv2.putText(
+                    vis,
+                    text,
+                    (8, y_pos),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.4,
+                    info_color,
+                    1,
+                    cv2.LINE_AA,
+                )
+        total_ms = (
+            float(t_detect_ms)
+            + float(t_track_ms)
+            + float(t_hud_ms)
+            + float(t_obs_ms)
+            + float(t_policy_ms)
+            + float(t_input_ms)
+            + float(t_telemetry_ms)
+        )
         cv2.putText(
             vis,
-            f"YOLO+Track {t_track_ms:.2f}ms | cols_full L/R: {c1}/{c2} thr={self.thresh_meter_fraction:.2f}",
-            (8, cfg.base_h - 30),
+            f"Total {total_ms:.2f}ms | cols_full L/R: {c1}/{c2} thr={self.thresh_meter_fraction:.2f}",
+            (8, base_y),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.4,
-            (240, 240, 240),
+            info_color,
             1,
             cv2.LINE_AA,
         )

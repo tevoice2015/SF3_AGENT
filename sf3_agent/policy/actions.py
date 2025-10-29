@@ -204,6 +204,7 @@ SPECIALS = {
     "DP_LP": [tap("F", 50), tap("D", 50), tap2("DF", "LP", 60)],
     "DP_MP": [tap("F", 50), tap("D", 50), tap2("DF", "MP", 60)],
     "DP_HP": [tap("F", 50), tap("D", 50), tap2("DF", "HP", 60)],
+    "QCB_P": [tap("D", 50), tap("DB", 50), tap2("B", "LP", 60)],
     "QCB_LK": [tap("D", 50), tap("DB", 50), tap2("B", "LK", 60)],
     "QCB_MK": [tap("D", 50), tap("DB", 50), tap2("B", "MK", 60)],
     "QCB_HK": [tap("D", 50), tap("DB", 50), tap2("B", "HK", 60)],
@@ -357,6 +358,47 @@ ACTIONS.update(MIXUPS)
 ACTIONS.update(KARAS)
 ACTIONS.update(CHAINS)
 ACTIONS.update(SA3_HOLDS)
+
+# Catálogo estable para ML (ACTIONS_V1)
+# Política de cambios: solo agregar al FINAL; no reordenar ni renombrar entradas existentes.
+ACTIONS_V1: List[str] = [
+    "IDLE",
+    "WALK_FWD",
+    "WALK_BACK",
+    "CROUCH",
+    "JUMP_FWD",
+    "JUMP_BACK",
+    "BLOCK_HIGH",
+    "BLOCK_LOW",
+    "ST_LP",
+    "ST_MP",
+    "ST_HP",
+    "ST_LK",
+    "ST_MK",
+    "ST_HK",
+    "CR_LK",
+    "CR_MK",
+    "THROW_FWD",
+    "QCF_P",
+    "QCB_P",
+    "DP_P",
+    "DASH_FWD",
+    "DASH_BACK",
+]
+
+
+def action_index(name: str) -> int:
+    try:
+        return ACTIONS_V1.index(name)
+    except ValueError as exc:
+        raise KeyError(f"Unknown action name: {name}") from exc
+
+
+def action_name(idx: int) -> str:
+    if not (0 <= idx < len(ACTIONS_V1)):
+        raise IndexError(f"Action index out of range: {idx}")
+    return ACTIONS_V1[idx]
+
 
 # Aliases de supers para invocación directa
 ACTIONS["RYU_SA1_P"] = SUPERS["SUPER_QCF2_P"]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional, Protocol, runtime_checkable
+from typing import Any, Dict, Optional, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -66,3 +66,47 @@ class LegacyFeatureProvider:
             )
         except Exception:
             return None
+
+
+@dataclass
+class CachingFeatureProvider:
+    """Wrap a FeatureProvider and cache results per frame."""
+
+    base: FeatureProvider
+    max_items: int = 64
+
+    def __post_init__(self) -> None:
+        self._frame_id: Optional[int] = None
+        self._cache: Dict[int, PlayerSignature] = {}
+        self.cache_hits = 0
+        self.cache_misses = 0
+
+    def set_frame_id(self, frame_id: int) -> None:
+        if self._frame_id != frame_id:
+            self._frame_id = frame_id
+            self._cache.clear()
+
+        if hasattr(self.base, "set_frame_id"):
+            try:
+                self.base.set_frame_id(frame_id)  # type: ignore[attr-defined]
+            except Exception:
+                pass
+
+    def parts_signature_for(self, det: Any) -> Optional[PlayerSignature]:
+        key = getattr(det, "det_id", id(det))
+        cached = self._cache.get(key)
+        if cached is not None:
+            self.cache_hits += 1
+            return cached
+
+        result = self.base.parts_signature_for(det)
+        if result is None:
+            return None
+
+        self.cache_misses += 1
+        if len(self._cache) >= max(1, self.max_items):
+            # simple FIFO eviction: pop oldest inserted key
+            oldest_key = next(iter(self._cache))
+            self._cache.pop(oldest_key, None)
+        self._cache[key] = result
+        return result

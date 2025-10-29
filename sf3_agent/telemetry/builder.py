@@ -1,10 +1,26 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Dict, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
     from sf3_agent.state import GameState
+
+
+JsonLike = Any
+
+
+def _sanitize(value: Any) -> JsonLike:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Mapping):
+        return {k: _sanitize(v) for k, v in value.items()}
+    if isinstance(value, set):
+        return [_sanitize(v) for v in value]
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        return [_sanitize(v) for v in value]
+    return repr(value)
 
 
 def build_telemetry(
@@ -40,6 +56,27 @@ def build_telemetry(
         "projectiles": [p.summary() for p in detections.projectile_tracks],
     }
 
+    extras_mapping = dict(state.extras) if state.extras is not None else {}
+    reserved_keys = {
+        "feature_set",
+        "valid_for_ml",
+        "actions_gate_mode",
+        "actions_gate_allowed",
+        "actions_gate_reasons",
+        "actions_gate_action",
+    }
+    reserved_values: Dict[str, Any] = {
+        key: _sanitize(extras_mapping[key])
+        for key in reserved_keys
+        if key in extras_mapping
+    }
+
+    if include_extras and extras_mapping:
+        for key, value in extras_mapping.items():
+            if key in reserved_keys:
+                continue
+            telemetry[key] = _sanitize(value)
+
     if tracking.identity_decision is not None:
         telemetry["id_decision"] = tracking.identity_decision
     if tracking.identity_confidence is not None:
@@ -57,8 +94,16 @@ def build_telemetry(
     if tracking.identity_time_since_switch is not None:
         telemetry["id_time_since_switch"] = tracking.identity_time_since_switch
 
-    if include_extras and state.extras is not None:
-        telemetry.update(dict(state.extras))
+    if telemetry.get("feature_set") is None:
+        feature_set_value = reserved_values.get("feature_set")
+        if feature_set_value is not None:
+            telemetry["feature_set"] = feature_set_value
+
+    for key in reserved_keys - {"feature_set"}:
+        if key not in telemetry:
+            value = reserved_values.get(key)
+            if value is not None:
+                telemetry[key] = value
 
     return MappingProxyType(telemetry)
 

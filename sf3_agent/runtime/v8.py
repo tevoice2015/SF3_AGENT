@@ -34,6 +34,7 @@ from sf3_agent.runtime.hud_parser import (
     HSV_METER_RANGES,
     THRESH_METER_FRACTION,
 )
+from sf3_agent.runtime.rounds import RoundGateConfig
 
 
 def main():
@@ -193,6 +194,30 @@ def main():
     hud_bundle = components.get("hud") or {}
     hud_config = hud_bundle.get("config") or {}
 
+    raw_pipeline_log = getattr(settings.paths, "pipeline_log_path", None) or getattr(
+        settings, "pipeline_log_path", None
+    )
+    pipeline_log_path = None
+    if raw_pipeline_log:
+        from pathlib import Path
+
+        raw_path = Path(raw_pipeline_log).expanduser()
+        if raw_path.is_absolute():
+            pipeline_log_path = str(raw_path)
+        else:
+            # Anchor relative paths to the repository root so logs stay in-tree.
+            repo_root = Path(__file__).resolve().parents[1]
+            pipeline_log_path = str((repo_root / raw_path).resolve())
+
+    rg_settings = getattr(settings, "round_gate", None)
+    round_gate_config = RoundGateConfig(
+        black_luma_threshold=getattr(rg_settings, "luma_thr", 6.0),
+        black_ratio_threshold=getattr(rg_settings, "ratio_thr", 0.90),
+        black_min_frames=getattr(rg_settings, "min_frames", 30),
+        warmup_frames=getattr(rg_settings, "warmup_frames", 10),
+        first_round_hud_optional=getattr(rg_settings, "first_round_hud_optional", True),
+    )
+
     loop_cfg = LoopConfig(
         base_w=384,
         base_h=224,
@@ -212,6 +237,15 @@ def main():
         hit_thresh=args.hit_thresh,
         hit_window=args.hit_window,
         debug=debug_flag,
+        pipeline_log_path=pipeline_log_path,
+        metrics_log_every=getattr(
+            getattr(settings, "telemetry", None), "log_each_n_frames", 15
+        ),
+        identity_actions_gate=getattr(settings.identity, "actions_gate", "locked"),
+        identity_confidence_gate_threshold=getattr(
+            settings.identity, "min_confidence", None
+        ),
+        round_gate_config=round_gate_config,
     )
 
     capture = components.get("capture")

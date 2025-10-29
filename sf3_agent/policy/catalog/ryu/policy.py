@@ -21,6 +21,10 @@ def compute_facing_right(self_cx: float, opp_cx: float) -> bool:
 # === Umbral para considerar que hay 1 stock de SA1 disponible (en % de barra) ===
 # Ajusta a tu HUD si es necesario: 40ÔÇô55 suele ir bien.
 SA1_STOCK_THRESH = 85.0
+PROJECTILE_DANGER_RANGE = 140.0
+PROJECTILE_HEIGHT_TOLERANCE = 60.0
+PROJECTILE_MIN_SPEED_PX_PER_FRAME = 0.45
+PROJECTILE_MAX_REACTION_SEC = 0.32
 
 
 class RyuScriptedPolicy:
@@ -47,20 +51,26 @@ class RyuScriptedPolicy:
         self._side_lock_after = 24  # n┬║ de frames necesarios para fijar el voto
 
         # Cooldowns por categor├¡a (alineado con m├®tricas de v6)
-        self._last_used = {k: 0.0 for k in ["super", "throw", "mixup", "AA", "chain"]}
+        self._last_used = {
+            k: 0.0 for k in ["super", "throw", "mixup", "AA", "chain", "parry"]
+        }
         self.cooldowns = {
             "super": 3.5,
             "throw": 2.0,
             "mixup": 2.0,
             "AA": 0.7,
             "chain": 0.4,
+            "parry": 0.16,
         }
 
         # Diccionario para rechazos (debug)
         if getattr(self.io, "metrics", None) is not None:
-            self.io.metrics.setdefault(
-                "by_cat_rej", {k: 0 for k in self._last_used.keys()}
-            )
+            metrics = self.io.metrics
+            by_cat = metrics.setdefault("by_cat", {})
+            by_cat_rej = metrics.setdefault("by_cat_rej", {})
+            for k in self._last_used.keys():
+                by_cat.setdefault(k, 0)
+                by_cat_rej.setdefault(k, 0)
 
     # ---------------- Utilidades internas ----------------
     def _ready(self) -> bool:
@@ -158,6 +168,45 @@ class RyuScriptedPolicy:
             telemetry.get("recent_hit_on_p2" if i_am_p1 else "recent_hit_on_p1", False)
         )
 
+    def _incoming_projectile(
+        self,
+        telemetry: Mapping[str, Any],
+        me_cxcywh: Tuple[float, float, float, float],
+        facing_right: bool,
+    ) -> Optional[float]:
+        projectiles = telemetry.get("projectiles") or ()
+        if not projectiles:
+            return None
+        me_cx, me_cy = me_cxcywh[0], me_cxcywh[1]
+        direction = 1.0 if facing_right else -1.0
+        best_eta: Optional[float] = None
+        for proj in projectiles:
+            try:
+                cx = float(proj.get("cx", 0.0))
+                cy = float(proj.get("cy", 0.0))
+                vx = float(proj.get("vx", 0.0))
+            except (TypeError, ValueError):
+                continue
+            if abs(cy - me_cy) > PROJECTILE_HEIGHT_TOLERANCE:
+                continue
+            distance = direction * (cx - me_cx)
+            if distance <= 0.0:
+                continue
+            speed = -direction * vx
+            if speed < PROJECTILE_MIN_SPEED_PX_PER_FRAME:
+                if distance > PROJECTILE_DANGER_RANGE:
+                    continue
+                speed = PROJECTILE_MIN_SPEED_PX_PER_FRAME
+            eta_frames = distance / max(speed, 1e-6)
+            if eta_frames < 0.0:
+                continue
+            eta_seconds = eta_frames / 60.0
+            if eta_seconds > PROJECTILE_MAX_REACTION_SEC:
+                continue
+            if best_eta is None or eta_seconds < best_eta:
+                best_eta = eta_seconds
+        return best_eta
+
     def _my_meter_percent(
         self,
         i_am_p1: bool,
@@ -209,11 +258,33 @@ class RyuScriptedPolicy:
         # Umbrales de distancia
         FAR, MID = 150, 90
 
+        projectile_eta = self._incoming_projectile(telemetry, me_cxcywh, facing_right)
+        if projectile_eta is not None:
+            if self._ready():
+                if self._cd_ready("parry", now_s):
+                    hold_ms = int(min(140, max(45, projectile_eta * 1000.0 * 1.2)))
+                    self.io.do_parry_high(facing_right, tap_ms=hold_ms)
+                    self._inc("parry")
+                    self._cd_stamp("parry", now_s)
+                    self._mark_action()
+                    return
+                else:
+                    self._rej("parry")
+            else:
+                self._rej("parry")
+
         # ---------- Anti-air ----------
         me_cy, opp_cy = me_cxcywh[1], opp_cxcywh[1]
         is_opp_above = (opp_cy + 8) < me_cy
         horiz_gap = abs(opp_cxcywh[0] - me_cxcywh[0])
-        if is_opp_above and horiz_gap < 80 and self._ready():
+        vertical_gap = me_cy - opp_cy
+        if (
+            is_opp_above
+            and horiz_gap < 70
+            and d < 130
+            and vertical_gap > 20
+            and self._ready()
+        ):
             if self._cd_ready("AA", now_s):
                 if random.random() < 0.8:
                     self.io.play_action(resolve_action_sequence("DP_HP", facing_right))

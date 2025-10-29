@@ -32,6 +32,12 @@ def to_legacy_trace(trace: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         "delta_color": _to_float(trace.get("delta_color")),
         "missing_h1": trace.get("missing_h1"),
         "missing_h2": trace.get("missing_h2"),
+        "iou_last": _to_float(trace.get("iou_last")),
+        "freeze_mode": trace.get("freeze_mode"),
+        "flip_guard_reason": trace.get("flip_guard_reason"),
+        "samples_count_p1": trace.get("samples_count_p1"),
+        "samples_count_p2": trace.get("samples_count_p2"),
+        "anchors_ready": trace.get("anchors_ready"),
     }
 
 

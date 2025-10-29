@@ -200,9 +200,12 @@ def print_controls():
 
 
 def print_status(idx, total, entry, modified, lock_aspect, sel_kind):
+    p1 = entry.get("P1character") or entry.get("character") or "?"
+    p2 = entry.get("P2character") or "?"
     print(
-        f"[{idx+1}/{total}] frame_index={entry.get('frame_index', '?')} img={os.path.basename(entry.get('image', ''))} "
-        f"modificado={'sí' if modified else 'no'} aspect_lock={'ON' if lock_aspect else 'OFF'} sel={sel_kind}",
+        f"[{idx+1}/{total}] frame_index={entry.get('frame_index', '?')} "
+        f"img={os.path.basename(entry.get('image', ''))} chars={p1}/{p2} "
+        f"modificado={'si' if modified else 'no'} aspect_lock={'ON' if lock_aspect else 'OFF'} sel={sel_kind}",
         flush=True,
     )
 

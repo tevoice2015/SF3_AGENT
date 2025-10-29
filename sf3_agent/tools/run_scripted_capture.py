@@ -5,15 +5,19 @@ Orquesta dos jugadores con keymaps separados en un solo proceso, reproduce
 un guion determinista por personaje y captura frames + anotaciones opcionales.
 
 Anotaciones compatibles con AnnotationDataset (sf3_agent.testing.evaluation):
-  {"frame_index": int,
-   "character": str,
-   "image": "relative/path.png",
-   "fighters": [
-       {"identity": "P1", "bbox": [x,y,w,h]},
-       {"identity": "P2", "bbox": [x,y,w,h]},
-   ]}
+  {
+    "frame_index": int,
+    "image": "relative/path.png",
+    "P1character": "ken",
+    "P2character": "ryu",
+    "fighters": [
+        {"identity": "P1", "bbox": [x,y,w,h]},
+        {"identity": "P2", "bbox": [x,y,w,h]},
+    ],
+    "projectiles": []
+  }
 
-Uso básico:
+Uso basico:
   python -m sf3_agent.tools.run_scripted_capture \
      --out captures --characters ryu,ken --budget 200 --annotate none
 
@@ -77,7 +81,19 @@ def main():
         "--characters",
         type=str,
         default="ryu",
-        help='Lista separada por coma o "all" para rotación básica',
+        help=(
+            'Lista separada por coma o "all" para rotacion basica. '
+            "Para pares personalizados usa P1:P2 (p.ej. ken:chun)."
+        ),
+    )
+    ap.add_argument(
+        "--p2-character",
+        type=str,
+        default="ryu",
+        help=(
+            "Oponente por defecto (P2) cuando no se especifica en --characters. "
+            "Se normaliza quitando espacios y guiones."
+        ),
     )
     ap.add_argument("--budget", type=int, default=200, help="Frames por personaje")
     ap.add_argument(
@@ -205,7 +221,8 @@ def main():
             else None
         )
 
-    chars = (
+    default_p2 = _norm_char(args.p2_character)
+    char_tokens = (
         [
             "alex",
             "akuma",
@@ -233,12 +250,27 @@ def main():
         else [s.strip() for s in args.characters.split(",") if s.strip()]
     )
 
+    def _split_pair(token: str) -> tuple[str, str]:
+        cleaned = token.strip()
+        for sep in (":", "/", "|", ";"):
+            if sep in cleaned:
+                left, right = cleaned.split(sep, 1)
+                left = left.strip()
+                right = right.strip()
+                if not left:
+                    left = cleaned
+                if not right:
+                    right = default_p2
+                return _norm_char(left), _norm_char(right)
+        return _norm_char(cleaned), default_p2
+
+    char_pairs = [_split_pair(tok) for tok in char_tokens]
+
     builder = ScriptedScenarioBuilder(frame_budget=args.budget)
 
     try:
-        for char in chars:
-            cname = _norm_char(char)
-            script = builder.build_for_character(cname)
+        for p1_name, p2_name in char_pairs:
+            script = builder.build_for_character(p1_name)
             by_frame = _group_timeline_by_frame(script.timeline())
             for frame_idx in range(args.budget):
                 # Despacha acciones programadas en este frame (P1 y P2)
@@ -278,7 +310,7 @@ def main():
                     continue
 
                 # Nombre de salida y ruta relativa para AnnotationDataset
-                out_rel = Path("images") / f"{cname}_{frame_idx:06d}.png"
+                out_rel = Path("images") / f"{p1_name}_{p2_name}_{frame_idx:06d}.png"
                 out_abs = out_dir / out_rel
                 _ensure_dir(out_abs.parent)
                 cv2.imwrite(str(out_abs), pf)
@@ -321,8 +353,9 @@ def main():
 
                 rec = {
                     "frame_index": frame_idx,
-                    "character": cname,
                     "image": str(out_rel).replace("\\", "/"),
+                    "P1character": p1_name,
+                    "P2character": p2_name,
                     "fighters": fighters,
                     "projectiles": projectiles,
                 }

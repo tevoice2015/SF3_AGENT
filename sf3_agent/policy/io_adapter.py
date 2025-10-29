@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import (
     Any,
     Iterable,
@@ -74,6 +75,7 @@ class InputAdapter:
                 "metrics": {"by_cat": {}, "by_cat_rej": {}},
             },
         )
+        object.__setattr__(self, "_timing", {"acc_ms": 0.0, "last_ms": 0.0})
 
     # ------------------------------------------------------------------
     # Property helpers for shared state (game_state / observation / metrics)
@@ -124,6 +126,22 @@ class InputAdapter:
             backend.metrics = value
         object.__getattribute__(self, "_cache")["metrics"] = value
 
+    def reset_input_timing(self) -> None:
+        timing = object.__getattribute__(self, "_timing")
+        timing["acc_ms"] = 0.0
+        timing["last_ms"] = 0.0
+
+    def _record_input_time(self, start: float) -> None:
+        timing = object.__getattribute__(self, "_timing")
+        elapsed_ms = max(0.0, (time.perf_counter() - start) * 1000.0)
+        timing["acc_ms"] += elapsed_ms
+        timing["last_ms"] = elapsed_ms
+
+    @property
+    def last_input_time_ms(self) -> float:
+        timing = object.__getattribute__(self, "_timing")
+        return float(timing.get("acc_ms", 0.0))
+
     # ------------------------------------------------------------------
     # Core API
     # ------------------------------------------------------------------
@@ -153,14 +171,18 @@ class InputAdapter:
                 )
             )
             return
-        backend.play_action(
-            steps,
-            overlap_frames=overlap_frames,
-            inter_step_frames=inter_step_frames,
-            first_guard_frames=first_guard_frames,
-            align_before=align_before,
-            clamp_ms_min=clamp_ms_min,
-        )
+        _t0 = time.perf_counter()
+        try:
+            backend.play_action(
+                steps,
+                overlap_frames=overlap_frames,
+                inter_step_frames=inter_step_frames,
+                first_guard_frames=first_guard_frames,
+                align_before=align_before,
+                clamp_ms_min=clamp_ms_min,
+            )
+        finally:
+            self._record_input_time(_t0)
 
     def press_sequence(
         self,
@@ -173,7 +195,11 @@ class InputAdapter:
                 ("press_sequence", list(seq), {"inter_step_ms": inter_step_ms})
             )
             return
-        backend.press_sequence(seq, inter_step_ms=inter_step_ms)
+        _t0 = time.perf_counter()
+        try:
+            backend.press_sequence(seq, inter_step_ms=inter_step_ms)
+        finally:
+            self._record_input_time(_t0)
 
     def press_combo(
         self,
@@ -192,35 +218,55 @@ class InputAdapter:
                 )
             )
             return
-        backend.press_combo(keys_list, hold_ms=hold_ms, inter_step_ms=inter_step_ms)
+        _t0 = time.perf_counter()
+        try:
+            backend.press_combo(keys_list, hold_ms=hold_ms, inter_step_ms=inter_step_ms)
+        finally:
+            self._record_input_time(_t0)
 
     def hold_block_low(self, facing_right: bool, ms: int = 200) -> None:
         backend = self.backend
         if backend is None:
             self._events.append(("hold_block_low", facing_right, ms))
             return
-        backend.hold_block_low(facing_right, ms=ms)
+        _t0 = time.perf_counter()
+        try:
+            backend.hold_block_low(facing_right, ms=ms)
+        finally:
+            self._record_input_time(_t0)
 
     def hold_block_high(self, facing_right: bool, ms: int = 200) -> None:
         backend = self.backend
         if backend is None:
             self._events.append(("hold_block_high", facing_right, ms))
             return
-        backend.hold_block_high(facing_right, ms=ms)
+        _t0 = time.perf_counter()
+        try:
+            backend.hold_block_high(facing_right, ms=ms)
+        finally:
+            self._record_input_time(_t0)
 
     def do_dash_fwd(self, facing_right: bool) -> None:
         backend = self.backend
         if backend is None:
             self._events.append(("do_dash_fwd", facing_right))
             return
-        backend.do_dash_fwd(facing_right)
+        _t0 = time.perf_counter()
+        try:
+            backend.do_dash_fwd(facing_right)
+        finally:
+            self._record_input_time(_t0)
 
     def do_dash_back(self, facing_right: bool) -> None:
         backend = self.backend
         if backend is None:
             self._events.append(("do_dash_back", facing_right))
             return
-        backend.do_dash_back(facing_right)
+        _t0 = time.perf_counter()
+        try:
+            backend.do_dash_back(facing_right)
+        finally:
+            self._record_input_time(_t0)
 
     def do_throw(
         self,
@@ -233,7 +279,11 @@ class InputAdapter:
         if backend is None:
             self._events.append(("do_throw", facing_right, back, neutral, hold_ms))
             return
-        backend.do_throw(facing_right, back=back, neutral=neutral, hold_ms=hold_ms)
+        _t0 = time.perf_counter()
+        try:
+            backend.do_throw(facing_right, back=back, neutral=neutral, hold_ms=hold_ms)
+        finally:
+            self._record_input_time(_t0)
 
     # ------------------------------------------------------------------
     # Convenience helpers used by action catalogs (tap/seq)
@@ -286,7 +336,7 @@ class InputAdapter:
         return getattr(backend, item)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name in {"_backend", "_events", "_cache"}:
+        if name in {"_backend", "_events", "_cache", "_timing"}:
             object.__setattr__(self, name, value)
             return
         backend = self.backend

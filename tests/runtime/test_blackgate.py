@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from numpy.typing import NDArray
 
 try:
     from sf3_agent.runtime.rounds.blackgate import RoundGate, RoundGateConfig
@@ -23,9 +24,11 @@ class DummyHUD:
     meter_p2: float
 
 
-def _frame_with_luma(value: float, shape=(8, 8)) -> np.ndarray:
-    pixel = np.array([value, value, value], dtype=np.uint8)
-    frame = np.tile(pixel, (shape[0], shape[1], 1))
+def _frame_with_luma(
+    value: float, shape: tuple[int, int] = (8, 8)
+) -> NDArray[np.uint8]:
+    pixel: NDArray[np.uint8] = np.array([value, value, value], dtype=np.uint8)
+    frame: NDArray[np.uint8] = np.tile(pixel, (shape[0], shape[1], 1))
     return frame
 
 

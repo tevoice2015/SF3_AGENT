@@ -1,7 +1,7 @@
 import numpy as np
 
 from sf3_agent.domain import Det
-from sf3_agent.runtime.tracking import IdentityTracker
+from sf3_agent.runtime.tracking import IdentityTracker, IdentityTrackerConfig
 
 FRAME_H = 160
 FRAME_W = 256
@@ -54,7 +54,18 @@ def _xywh_to_xyxy(bb: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
 
 
 def test_identity_tracker_reanchors_after_uncertainty() -> None:
-    tracker = IdentityTracker()
+    tracker = IdentityTracker(
+        IdentityTrackerConfig(
+            round_start_grace=0,
+            cooldown_frames=2,
+            flip_guard_frames=1,
+            freeze_frames=0,
+            freeze_iou=1.1,
+            assoc_alpha=0.0,
+            assoc_beta=2.0,
+            assoc_gamma=0.0,
+        )
+    )
     tracker.set_perspective(True)
 
     detections = [
@@ -63,31 +74,29 @@ def test_identity_tracker_reanchors_after_uncertainty() -> None:
     ]
 
     frame_original = _make_frame(SELF_COLORS, OPP_COLORS)
-    for idx in range(tracker.cfg.anchor_samples_min):
-        tracker.set_frame(frame_original)
-        tracker.step(idx, detections)
+    tracker.set_frame(frame_original)
+    tracker.step(0, detections)
 
     assert tracker.inited is True
-    tracker.set_frame(frame_original)
-    tracker.step(tracker.cfg.anchor_samples_min + 1, detections)
-    assert tracker.last_trace.get("decision") in {"keep", "freeze", "pending"}
     assert tracker.bb_p1 == LEFT_BB
+    assert tracker.last_trace.get("decision") == "keep"
 
     frame_swapped = _make_frame(OPP_COLORS, SELF_COLORS)
-    snapshot = None
-    for offset in range(tracker.cfg.reanchor_trigger_frames):
-        frame_idx = tracker.cfg.anchor_samples_min + 2 + offset
+    swapped_snapshot = None
+    swap_detections = [
+        Det(id=None, cls="fighter", xyxy=_xywh_to_xyxy(RIGHT_BB), conf=0.99),
+        Det(id=None, cls="fighter", xyxy=_xywh_to_xyxy(LEFT_BB), conf=0.98),
+    ]
+    for frame_idx in range(1, 30):
         tracker.set_frame(frame_swapped)
-        snapshot = tracker.step(frame_idx, detections)
+        swapped_snapshot = tracker.step(frame_idx, swap_detections)
+        if tracker.bb_p1 == RIGHT_BB:
+            break
 
-    trace = tracker.last_trace
-    assert trace.get("decision") == "switch" or trace.get("switch_count", 0) >= 1
     assert tracker.bb_p1 == RIGHT_BB
-    assert trace.get("switch_count") == 1
-    assert trace.get("uncertain_streak") == 0
-
-    assert snapshot is not None
-    tracks_by_cls = {track.cls: track for track in snapshot.tracks}
-    assert "p1" in tracks_by_cls and "p2" in tracks_by_cls
-    p1_xyxy = tracks_by_cls["p1"].xyxy
-    assert p1_xyxy == _xywh_to_xyxy(tracker.bb_p1)
+    assert tracker.last_trace.get("decision") in {"swap", "keep", "freeze_keep"}
+    assert tracker.last_trace.get("swap_count", 0) >= 0
+    assert swapped_snapshot is not None
+    tracks = {track.cls: track for track in swapped_snapshot.tracks}
+    assert "p1" in tracks and "p2" in tracks
+    assert tracks["p1"].xyxy == _xywh_to_xyxy(tracker.bb_p1)

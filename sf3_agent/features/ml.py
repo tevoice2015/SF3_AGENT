@@ -5,9 +5,15 @@ from typing import Dict, Any
 
 from .base import FeatureExtractor, FeatureVector
 
+FEATURE_SET = "ml_flat_v1"
+
 
 @dataclass
 class MLFlatFeatureExtractor(FeatureExtractor):
+    @property
+    def feature_set(self) -> str:
+        return FEATURE_SET
+
     def from_pipeline(self, output):
         return FeatureVector(self._build(output.state_bundle.state))
 

@@ -22,6 +22,7 @@ class PolicyContext:
     feature_extractor: FeatureExtractor = field(
         default_factory=LegacyFeatureExtractor, repr=False
     )
+    feature_set: Optional[str] = None
     _features: FeatureVector | None = field(init=False, default=None, repr=False)
 
     @property

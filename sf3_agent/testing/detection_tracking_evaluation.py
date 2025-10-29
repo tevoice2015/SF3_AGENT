@@ -54,15 +54,65 @@ class ProjectileAnnotation:
     cls: str = "projectile"
 
 
-@dataclass
+@dataclass(init=False)
 class FrameAnnotation:
     frame_index: int
-    character: str
+    p1_character: str
+    p2_character: str
     image_path: Path
     fighters: List[FighterAnnotation]
     projectiles: List["ProjectileAnnotation"] = field(default_factory=list)
     sequence_id: str = "default"
     timestamp: Optional[float] = None
+
+    def __init__(
+        self,
+        frame_index: int,
+        image_path: Path | str,
+        fighters: Optional[Sequence[FighterAnnotation]] = None,
+        *,
+        character: Optional[str] = None,
+        p1_character: Optional[str] = None,
+        p2_character: Optional[str] = None,
+        projectiles: Optional[Sequence["ProjectileAnnotation"]] = None,
+        sequence_id: str = "default",
+        timestamp: Optional[float] = None,
+    ) -> None:
+        if character is not None:
+            normalized_character = str(character).strip()
+            if (
+                p1_character is not None
+                and str(p1_character).strip() != normalized_character
+            ):
+                raise ValueError(
+                    "FrameAnnotation received conflicting character aliases "
+                    "('character' vs 'p1_character')."
+                )
+            p1_character = normalized_character
+
+        def _norm_char(value: Optional[str], fallback: str) -> str:
+            if value is None:
+                return fallback
+            text = str(value).strip().lower()
+            return text or fallback
+
+        fallback_char = "ryu"
+        p1_char = _norm_char(p1_character, fallback_char)
+        p2_char = _norm_char(p2_character, p1_char)
+
+        self.frame_index = int(frame_index)
+        self.image_path = Path(image_path)
+        self.fighters = list(fighters or [])
+        self.projectiles = list(projectiles or [])
+        self.sequence_id = str(sequence_id)
+        self.timestamp = float(timestamp) if timestamp is not None else None
+        self.p1_character = p1_char
+        self.p2_character = p2_char
+
+    @property
+    def character(self) -> str:
+        """Compat helper: legacy access to main character (P1)."""
+        return self.p1_character
 
     def load_image(self, base_dir: Optional[Path] = None) -> np.ndarray:
         path = self.image_path
@@ -143,15 +193,21 @@ class AnnotationDataset:
             cls_val = raw.get("cls")
             cls_s = str(cls_val) if cls_val is not None else "projectile"
             projectiles.append(ProjectileAnnotation(bbox=bbox, cls=cls_s))
-        image_rel = Path(str(record["image"]))
+        image_val = record.get("image", "")
+        image_rel = Path(str(image_val))
         ts_raw = record.get("timestamp")
         try:
             ts_val = float(ts_raw) if ts_raw is not None else None
         except (TypeError, ValueError):
             ts_val = None
+        p1_raw = record.get("P1character") or record.get("character") or "ryu"
+        p2_raw = record.get("P2character") or p1_raw
+        p1_char = str(p1_raw).strip().lower() or "ryu"
+        p2_char = str(p2_raw).strip().lower() or "ryu"
         return FrameAnnotation(
             frame_index=int(record.get("frame_index", 0)),
-            character=str(record.get("character", "unknown")).lower(),
+            p1_character=p1_char,
+            p2_character=p2_char,
             image_path=image_rel,
             fighters=fighters,
             projectiles=projectiles,
@@ -271,8 +327,14 @@ class PerFrameRecord:
     ]  # mIoU de los emparejados en este frame (None si no aplica)
     id_miss: bool  # el tracker marcó "miss" este frame
     id_swap: bool  # hubo swap este frame
-    character: Optional[str] = None  # personaje del frame
+    p1_character: str = "ryu"
+    p2_character: str = "ryu"
     notes: Optional[str] = None  # libre (p.ej. "occlusion"/"blur"/etc.)
+
+    @property
+    def character(self) -> Optional[str]:
+        """Compatibilidad con registros anteriores."""
+        return self.p1_character
 
 
 @dataclass
@@ -488,7 +550,7 @@ class EvaluationEngine:
                 matches=matched,
             )
             overall_det.merge(det_f)
-            per_char[frame.character].detection.merge(det_f)
+            per_char[frame.p1_character].detection.merge(det_f)
 
             # --- Projectiles detection (solo si hay GT de proyectiles en el frame)
             if frame.projectiles:
@@ -508,13 +570,13 @@ class EvaluationEngine:
                     matches=m_p,
                 )
                 overall_proj.merge(det_p)
-                per_char[frame.character].projectile_detection.merge(det_p)
+                per_char[frame.p1_character].projectile_detection.merge(det_p)
 
             # --- Tracker / identity
             tracker_pred = self.tracker.update(image, det_preds, frame.frame_index)
             id_metrics = self._score_identities(tracker_pred, frame.fighters)
             overall_id.merge(id_metrics)
-            per_char[frame.character].identity.merge(id_metrics)
+            per_char[frame.p1_character].identity.merge(id_metrics)
 
             # --- Per-frame record
             mean_iou = (iou_sum / matched) if matched > 0 else None
@@ -538,7 +600,8 @@ class EvaluationEngine:
                     mean_iou_matched=mean_iou,
                     id_miss=(id_metrics.misses > 0),
                     id_swap=(id_metrics.swaps > 0),
-                    character=frame.character,
+                    p1_character=frame.p1_character,
+                    p2_character=frame.p2_character,
                     notes=None,
                 )
             )

@@ -141,6 +141,8 @@ def main():
             {
                 "frame_index": r.frame_index,
                 "image": r.image,
+                "p1_character": r.p1_character,
+                "p2_character": r.p2_character,
                 "gt_fighters": r.gt_fighters,
                 "det_fighters": r.det_fighters,
                 "fn_fighters": r.fn_fighters,
@@ -168,6 +170,8 @@ def main():
     header = [
         "frame_index",
         "image",
+        "p1_character",
+        "p2_character",
         "gt_fighters",
         "det_fighters",
         "fn_fighters",
@@ -185,6 +189,8 @@ def main():
         row = {
             "frame_index": r.frame_index,
             "image": r.image or "",
+            "p1_character": r.p1_character or "",
+            "p2_character": r.p2_character or "",
             "gt_fighters": r.gt_fighters,
             "det_fighters": r.det_fighters,
             "fn_fighters": r.fn_fighters,

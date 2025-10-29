@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import sys
+from typing import Optional
 
 try:
     from sf3_agent.identity.features import CachingFeatureProvider
@@ -22,8 +23,8 @@ class DummyDetection:
 
 class RecordingProvider:
     def __init__(self) -> None:
-        self.calls = 0
-        self.last_frame_id = None
+        self.calls: int = 0
+        self.last_frame_id: Optional[int] = None
 
     def set_frame_id(self, frame_id: int) -> None:
         self.last_frame_id = frame_id

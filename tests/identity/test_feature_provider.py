@@ -1,9 +1,9 @@
 from __future__ import annotations
-
 import numpy as np
 import pytest
 from pathlib import Path
 import sys
+from numpy.typing import NDArray
 
 try:
     from sf3_agent.identity.features import LegacyFeatureProvider
@@ -16,40 +16,41 @@ except ModuleNotFoundError:  # pragma: no cover - direct invocation fallback
     from sf3_agent.identity.signature import PlayerSignature, SignaturePart
 
 
+UInt8Array = NDArray[np.uint8]
+FloatArray = NDArray[np.float32]
+
+
 class DummyCropper:
-    def __init__(self, mapping: dict[str, np.ndarray | None]) -> None:
+    def __init__(self, mapping: dict[str, UInt8Array | None]) -> None:
         self.mapping = mapping
 
-    def crop(self, det: object, part: str):
+    def crop(self, det: object, part: str) -> UInt8Array | None:
         return self.mapping.get(part)
 
 
 class DummyColor:
     def __init__(
-        self, hist: np.ndarray, sv: tuple[float, float], bgr: tuple[float, float, float]
+        self, hist: FloatArray, sv: tuple[float, float], bgr: tuple[float, float, float]
     ) -> None:
         self._hist = hist
         self._sv = sv
         self._bgr = bgr
 
-    def h_hist(self, roi):
+    def h_hist(self, roi: UInt8Array | None) -> FloatArray:
         return self._hist
 
-    def sv_mean(self, roi):
+    def sv_mean(self, roi: UInt8Array | None) -> tuple[float, float]:
         return self._sv
 
-    def bgr_mean(self, roi):
+    def bgr_mean(self, roi: UInt8Array | None) -> tuple[float, float, float]:
         return self._bgr
 
 
 def test_feature_provider_normalizes_histogram_and_mode() -> None:
-    roi = np.ones((2, 2, 3), dtype=np.uint8) * 10
+    roi: UInt8Array = np.full((2, 2, 3), 10, dtype=np.uint8)
     cropper = DummyCropper({"torso": roi, "pants": roi, "fine": roi})
-    color = DummyColor(
-        hist=np.array([2.0, 1.0, 1.0], dtype=np.float32),
-        sv=(0.4, 0.8),
-        bgr=(0.1, 0.2, 0.3),
-    )
+    hist: FloatArray = np.array([2.0, 1.0, 1.0], dtype=np.float32)
+    color = DummyColor(hist=hist, sv=(0.4, 0.8), bgr=(0.1, 0.2, 0.3))
     provider = LegacyFeatureProvider(cropper=cropper, color=color)
 
     sig = provider.parts_signature_for(object())
@@ -64,13 +65,10 @@ def test_feature_provider_normalizes_histogram_and_mode() -> None:
 
 
 def test_feature_provider_handles_missing_parts() -> None:
-    roi = np.zeros((4, 4, 3), dtype=np.uint8)
+    roi: UInt8Array = np.zeros((4, 4, 3), dtype=np.uint8)
     cropper = DummyCropper({"torso": roi, "pants": roi, "fine": None})
-    color = DummyColor(
-        hist=np.array([0.0, 5.0], dtype=np.float32),
-        sv=(0.2, 0.6),
-        bgr=(0.5, 0.4, 0.3),
-    )
+    hist: FloatArray = np.array([0.0, 5.0], dtype=np.float32)
+    color = DummyColor(hist=hist, sv=(0.2, 0.6), bgr=(0.5, 0.4, 0.3))
     provider = LegacyFeatureProvider(cropper=cropper, color=color)
 
     sig = provider.parts_signature_for(object())

@@ -59,9 +59,7 @@ class HUDCfg(BaseModel):
 
 
 class PolicyCfg(BaseModel):
-    kind: Literal["scripted", "scripted_baseline", "simple_fighter", "ml_policy"] = (
-        "scripted"
-    )
+    kind: Literal["scripted", "scripted_baseline", "simple_fighter", "ml"] = "scripted"
     catalog_name: Optional[str] = None
     device: Literal["cpu", "cuda"] = "cuda"
 
@@ -114,19 +112,36 @@ class PathsCfg(BaseModel):
 
 
 class IdentityCfg(BaseModel):
+    assoc_alpha: float = 0.55
+    assoc_beta: float = 0.35
+    assoc_gamma: float = 0.1
+    freeze_iou: float = 0.65
+    freeze_frames: int = 6
+    cooldown_frames: int = 12
+    flip_guard_frames: int = 8
+    hist_bins: int = 16
+    ema_tau: float = 12.0
+    ttl_frames: int = 90
+    round_start_grace: int = 18
+    min_confidence: float = 0.35
+    identity_confidence_gate_threshold: Optional[float] = 0.55
+    actions_gate: Literal["locked", "anchors_ready", "any_assignment"] = "locked"
+    # legacy compatibility knobs retained for settings/tests
+    color_part_weights: Tuple[float, float, float] = (0.5, 0.3, 0.2)
+    id_w_color: float = 0.7
+    id_w_shape: float = 0.3
+    strict_policy: Literal["infinite", "penalty"] = "infinite"
+    side_bias: float = 0.05
+    jump_thresh: float = 0.05
+    u_delta: float = 0.22
+    id_cooldown_frames: int = 6
+    seed_check_interval_frames: int = 30
+    seed_margin: float = 0.15
+    missing_part_penalty: float = 0.15
     anchor_samples_min: int = 6
     anchor_samples_max: int = 12
     anchor_min_conf: float = 0.55
     anchor_max_iou: float = 0.12
-    jump_thresh: float = 0.05
-    u_delta: float = 0.22
-    color_part_weights: Tuple[float, float, float] = (0.5, 0.3, 0.2)
-    id_w_color: float = 0.7
-    id_w_shape: float = 0.3
-    id_cooldown_frames: int = 6
-    missing_part_penalty: float = 0.15
-    strict_policy: Literal["infinite", "penalty"] = "infinite"
-    side_bias: float = 0.05
 
 
 class RoundGateCfg(BaseModel):
@@ -139,7 +154,7 @@ class RoundGateCfg(BaseModel):
 
 class AppSettings(BaseModel):
     profile: Literal["dev", "bench", "bench_debug", "prod"] = "dev"
-    identity_backend: Literal["legacy", "v2", "v2_shadow"] = "legacy"
+    identity_backend: Literal["legacy", "v3"] = "legacy"
     device: DeviceCfg = DeviceCfg()
     seed: SeedCfg = SeedCfg()
     video: VideoCfg = VideoCfg()
