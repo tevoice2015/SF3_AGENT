@@ -257,6 +257,8 @@ def main():
 
     source = Path(argv[0]) if len(argv) >= 1 else Path("sf3_agent")
     dest_base = argv[1] if len(argv) >= 2 else "sf3_agent_readable"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dest_base_with_ts = f"{dest_base}_{timestamp}"
     max_mb = int(argv[2]) if len(argv) >= 3 else 45
 
     source = source.resolve()
@@ -264,11 +266,12 @@ def main():
     created = build_zip_parts(
         project_root=project_root,
         source_dir=source,
-        dest_base=dest_base,
+        dest_base=dest_base_with_ts,
         max_zip_bytes=max_mb * 1024 * 1024,
     )
 
     print("\n=== Resumen ===")
+    print(f"Prefijo de archivos: {dest_base_with_ts}")
     for p in created:
         print(f"Creado: {p}  ({p.stat().st_size/1024/1024:.2f} MB)")
     print("Sube aquí TODAS las partes generadas (en orden).")
