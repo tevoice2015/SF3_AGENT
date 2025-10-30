@@ -274,7 +274,7 @@ def main():
     print(f"Prefijo de archivos: {dest_base_with_ts}")
     for p in created:
         print(f"Creado: {p}  ({p.stat().st_size/1024/1024:.2f} MB)")
-    print("Sube aquí TODAS las partes generadas (en orden).")
+    print("Sube aquí TODAS las partes generadas (en orden). ")
 
 
 if __name__ == "__main__":
