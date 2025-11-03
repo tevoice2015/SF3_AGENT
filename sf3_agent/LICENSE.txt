@@ -1,0 +1,16 @@
+sf3_agent — Licencia del código
+
+Este proyecto se licencia bajo: GNU Affero General Public License
+versión 3.0 o posterior (AGPL-3.0-or-later).
+
+Para cumplir correctamente, incluye el texto completo de la licencia
+en este archivo (recomendado por GitHub/REUSE). Puedes obtenerlo en:
+
+https://www.gnu.org/licenses/agpl-3.0.txt
+
+Resumen (no sustituye la licencia):
+- Permite uso, copia, modificación y distribución.
+- Si distribuyes o prestas servicio (SaaS) con este programa, debes
+  poner a disposición de los usuarios el código fuente correspondiente
+  (incluyendo tus modificaciones).
+- Sin garantías (“as-is”). Limitación de responsabilidad.

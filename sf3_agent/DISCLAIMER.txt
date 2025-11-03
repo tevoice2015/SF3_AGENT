@@ -1,0 +1,14 @@
+# Descargo de responsabilidad
+
+Este software se proporciona “TAL CUAL”, sin garantías de ningún tipo, expresas o implícitas.
+Los autores y contribuidores no serán responsables por daños, pérdidas o incumplimientos
+legales derivados del uso de este proyecto.
+
+## Uso responsable
+El usuario es el único responsable de cumplir:
+- Las leyes aplicables (propiedad intelectual, privacidad, ciberseguridad, etc.).
+- Las licencias de terceros (emuladores, ROMs, detectores, modelos/pesos, datasets).
+- Los términos de servicio de plataformas y proveedores.
+
+Queda prohibido el uso para actividades ilegales, intrusión, doxxing, vigilancia no consentida,
+violación de medidas técnicas o cualesquiera prácticas que lesionen derechos de terceros.

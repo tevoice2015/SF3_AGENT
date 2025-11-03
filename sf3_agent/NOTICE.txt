@@ -1,0 +1,12 @@
+sf3_agent — Aviso de licencia y marcas
+Copyright (c) 2025, {Tu Nombre / Organización}
+
+Este repositorio de código se distribuye bajo GNU Affero General Public License
+v3.0 o posterior (AGPL-3.0-or-later).
+
+“Street Fighter™” y otros nombres pueden ser marcas de sus respectivos titulares
+(p. ej., CAPCOM CO., LTD.). Este proyecto no está afiliado ni respaldado por dichos titulares.
+
+Este repositorio NO incluye emuladores, ROMs ni modelos/pesos de terceros.
+La integración con detectores, emuladores o datasets externos es opcional y deberá
+cumplir sus respectivas licencias y términos. Consulte THIRD_PARTY_NOTICES.md.
