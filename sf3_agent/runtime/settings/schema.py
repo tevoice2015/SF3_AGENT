@@ -1,6 +1,6 @@
-from typing import Literal, Optional, Tuple
+from typing import Literal, Optional, Tuple, Union
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class DeviceCfg(BaseModel):
@@ -22,12 +22,34 @@ class VideoCfg(BaseModel):
 
 
 class DetectorCfg(BaseModel):
-    backend: Literal["mock", "yolov8"] = "mock"
-    model_path: Optional[str] = None
-    img_size: int = 384
-    conf_thr: float = 0.35
-    iou_thr: float = 0.45
+    backend: Literal["mock", "yolov8", "torch", "tensorrt"] = "yolov8"
+    weights: Optional[str] = None
+    imgsz: int = 384
+    conf: float = 0.35
+    iou: float = 0.45
     max_det: int = 64
+    classes: Optional[list[int]] = None
+    device: Optional[Union[str, int]] = None
+    trt_workspace_gb: int = 1
+    # Campos legacy para compatibilidad hacia atras
+    model_path: Optional[str] = None
+    img_size: Optional[int] = None
+    conf_thr: Optional[float] = None
+    iou_thr: Optional[float] = None
+
+    model_config = ConfigDict(extra="ignore")
+
+    @model_validator(mode="after")
+    def _migrate_legacy_fields(self) -> "DetectorCfg":
+        if self.weights is None and self.model_path:
+            object.__setattr__(self, "weights", self.model_path)
+        if self.img_size is not None:
+            object.__setattr__(self, "imgsz", self.img_size)
+        if self.conf_thr is not None:
+            object.__setattr__(self, "conf", self.conf_thr)
+        if self.iou_thr is not None:
+            object.__setattr__(self, "iou", self.iou_thr)
+        return self
 
 
 class TrackerCfg(BaseModel):
@@ -77,6 +99,94 @@ class InputCfg(BaseModel):
     rate_limit_cmds_per_sec: int = 120
 
 
+class ProjectileDefenseCfg(BaseModel):
+    enabled: bool = True
+    hazard_fast_px: int = 48
+    hazard_mid_px: int = 80
+    hazard_slow_px: int = 96
+    hazard_mid_px: int = 80
+    low_band_min: float = 0.55
+    low_band_max: float = 0.95
+    band_pad_fast: float = 0.10
+    prefer: Literal["block_first", "parry_first", "evade_first"] = "block_first"
+    allow_parry: bool = True
+    allow_evade: bool = True
+    corner_near_px: int = 64
+    use_velocity: bool = True
+    ewma_alpha: float = 0.6
+    pre_margin_frames: int = 3
+    post_margin_frames: int = 1
+    max_parry_taps: int = 2
+    block_hold_frames: int = 8
+    parry_tap_frames: int = 2
+
+    model_config = ConfigDict(extra="ignore")
+
+    @field_validator("hazard_fast_px")
+    @classmethod
+    def _hazard_fast_px_positive(cls, v: int) -> int:
+        assert v >= 0, "hazard_fast_px debe ser >= 0"
+        return v
+
+    @field_validator("hazard_mid_px")
+    @classmethod
+    def _hazard_mid_px_positive(cls, v: int) -> int:
+        assert v >= 0, "hazard_mid_px debe ser >= 0"
+        return v
+
+    @field_validator("hazard_slow_px")
+    @classmethod
+    def _hazard_slow_px_positive(cls, v: int) -> int:
+        assert v >= 0, "hazard_slow_px debe ser >= 0"
+        return v
+
+    @model_validator(mode="after")
+    def _check_hazard_order(self) -> "ProjectileDefenseCfg":
+        assert (
+            self.hazard_fast_px <= self.hazard_mid_px <= self.hazard_slow_px
+        ), "Se requiere hazard_fast_px <= hazard_mid_px <= hazard_slow_px"
+        return self
+
+    @model_validator(mode="after")
+    def _check_low_band(self) -> "ProjectileDefenseCfg":
+        assert (
+            0.0 < self.low_band_min < self.low_band_max < 1.0
+        ), "low_band_min y low_band_max deben cumplir 0 < min < max < 1"
+        return self
+
+    @field_validator("band_pad_fast")
+    @classmethod
+    def _band_pad_non_negative(cls, v: float) -> float:
+        assert v >= 0.0, "band_pad_fast debe ser >= 0"
+        return v
+
+    @field_validator("ewma_alpha")
+    @classmethod
+    def _alpha_bounds(cls, v: float) -> float:
+        assert 0.0 < v <= 1.0, "ewma_alpha debe estar en (0, 1]"
+        return v
+
+    @field_validator("pre_margin_frames", "post_margin_frames", "max_parry_taps")
+    @classmethod
+    def _non_negative_int(cls, v: int) -> int:
+        assert v >= 0, "La configuración debe ser >= 0"
+        return v
+
+    @field_validator("block_hold_frames", "parry_tap_frames")
+    @classmethod
+    def _positive_frames(cls, v: int) -> int:
+        assert v > 0, "Los cuadros deben ser > 0"
+        return v
+
+
+class DefenseManagerCfg(BaseModel):
+    enabled: bool = True
+    projectile: ProjectileDefenseCfg = Field(default_factory=ProjectileDefenseCfg)
+    defense_only: bool = False
+
+    model_config = ConfigDict(extra="ignore")
+
+
 class OverlayCfg(BaseModel):
     show_bboxes: bool = True
     show_tracks: bool = True
@@ -93,9 +203,14 @@ class RendererCfg(BaseModel):
     overlay: OverlayCfg = OverlayCfg()
 
 
+class TelemetryPerfCfg(BaseModel):
+    stage_times: bool = True
+
+
 class TelemetryCfg(BaseModel):
     enabled: bool = True
     log_each_n_frames: int = 60
+    perf: TelemetryPerfCfg = Field(default_factory=TelemetryPerfCfg)
 
 
 class RecorderCfg(BaseModel):
@@ -152,16 +267,44 @@ class RoundGateCfg(BaseModel):
     first_round_hud_optional: bool = True
 
 
+class CaptureAsyncCfg(BaseModel):
+    enabled: bool = False
+    ring_size: int = 2
+    drop_policy: Literal["latest", "oldest"] = "latest"
+
+
+class CaptureCfg(BaseModel):
+    async_cfg: CaptureAsyncCfg = Field(default_factory=CaptureAsyncCfg, alias="async")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @property
+    def async_(self) -> CaptureAsyncCfg:
+        return self.async_cfg
+
+    def __getattr__(self, item):
+        if item == "async":
+            return self.async_cfg
+        raise AttributeError(item)
+
+
+class MLPolicyCfg(BaseModel):
+    kind: Literal["scripted", "ml"] = "scripted"
+    inference_ms_budget: Optional[int] = None
+
+
 class AppSettings(BaseModel):
     profile: Literal["dev", "bench", "bench_debug", "prod"] = "dev"
     identity_backend: Literal["legacy", "v3"] = "legacy"
     device: DeviceCfg = DeviceCfg()
     seed: SeedCfg = SeedCfg()
     video: VideoCfg = VideoCfg()
+    capture: CaptureCfg = CaptureCfg()
     detector: DetectorCfg = DetectorCfg()
     tracker: TrackerCfg = TrackerCfg()
     hud: HUDCfg = HUDCfg()
     policy: PolicyCfg = PolicyCfg()
+    ml: MLPolicyCfg = MLPolicyCfg()
     scheduler: SchedulerCfg = SchedulerCfg()
     input: InputCfg = InputCfg()
     renderer: RendererCfg = RendererCfg()
@@ -170,6 +313,7 @@ class AppSettings(BaseModel):
     paths: PathsCfg = PathsCfg()
     identity: IdentityCfg = IdentityCfg()
     round_gate: RoundGateCfg = RoundGateCfg()
+    defense: DefenseManagerCfg = Field(default_factory=DefenseManagerCfg)
 
     model_config = ConfigDict(frozen=True)
 

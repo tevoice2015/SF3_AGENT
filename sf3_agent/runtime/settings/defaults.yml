@@ -14,10 +14,18 @@ video:
   height: 480
 detector:
   backend: yolov8
+  weights: weights/sf3_yolo.pt
+  model_path: weights/sf3_yolo.pt
   img_size: 384
+  imgsz: 384
   conf_thr: 0.35
+  conf: 0.35
   iou_thr: 0.45
+  iou: 0.45
   max_det: 64
+  classes: null
+  device: cuda:0
+  trt_workspace_gb: 1
 identity_backend: legacy # legacy | v3
 tracker:
   algo: identity
@@ -46,6 +54,29 @@ policy:
   name: scripted            # "scripted" | "ml" | "scripted_mod"
   iam: P1                   # P1 or P2
 
+defense:
+  enabled: true
+  defense_only: false        # false | true
+  projectile:
+    enabled: true
+    hazard_fast_px: 48
+    hazard_mid_px: 80
+    hazard_slow_px: 96
+    low_band_min: 0.55
+    low_band_max: 0.95
+    band_pad_fast: 0.10
+    prefer: block_first
+    allow_parry: true
+    allow_evade: true
+    corner_near_px: 64
+    use_velocity: true
+    ewma_alpha: 0.6
+    pre_margin_frames: 3
+    post_margin_frames: 1
+    max_parry_taps: 2
+    block_hold_frames: 8
+    parry_tap_frames: 2
+
 scheduler:
   k_delay_frames: 2
   pulse_ms_min_btn: 20
@@ -69,6 +100,8 @@ renderer:
 telemetry:
   enabled: true
   log_each_n_frames: 60
+  perf:
+    stage_times: true
 recorder:
   enabled: false
   out_dir: runs/episodes
@@ -114,6 +147,16 @@ round_gate:
   min_frames: 30
   warmup_frames: 10
   first_round_hud_optional: true
+
+capture:
+  async:
+    enabled: false
+    ring_size: 2
+    drop_policy: latest
+
+ml:
+  kind: scripted
+  inference_ms_budget: null
 
 
 identity_v3:

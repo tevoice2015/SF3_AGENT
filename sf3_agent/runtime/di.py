@@ -87,16 +87,33 @@ def build_input(cfg: AppSettings) -> Dict[str, Any]:
 
 
 def build_detector(cfg: AppSettings):
-    device = f"cuda:{cfg.device.cuda_device}" if cfg.device.use_cuda else "cpu"
+    det_cfg = cfg.detector
+    weights = det_cfg.weights or det_cfg.model_path
+    imgsz = det_cfg.imgsz or det_cfg.img_size or 384
+    conf = det_cfg.conf if det_cfg.conf is not None else det_cfg.conf_thr or 0.35
+    iou = det_cfg.iou if det_cfg.iou is not None else det_cfg.iou_thr or 0.45
+
+    device_hint = det_cfg.device
+    if device_hint is None:
+        device_hint = f"cuda:{cfg.device.cuda_device}" if cfg.device.use_cuda else "cpu"
+    elif isinstance(device_hint, int):
+        device_hint = f"cuda:{device_hint}"
+
     backend = build_detector_backend(
-        backend=cfg.detector.backend,
-        model_path=cfg.detector.model_path,
-        img_size=cfg.detector.img_size,
-        conf=cfg.detector.conf_thr,
-        iou=cfg.detector.iou_thr,
-        max_det=cfg.detector.max_det,
-        device=device,
+        backend=det_cfg.backend,
+        model_path=det_cfg.model_path,
+        weights=weights,
+        img_size=imgsz,
+        imgsz=imgsz,
+        conf=conf,
+        conf_thr=det_cfg.conf_thr,
+        iou=iou,
+        iou_thr=det_cfg.iou_thr,
+        max_det=det_cfg.max_det,
+        classes=det_cfg.classes,
+        device=device_hint,
         cuda_device=cfg.device.cuda_device,
+        trt_workspace_gb=det_cfg.trt_workspace_gb,
         half=False,
     )
     if hasattr(backend, "detect") and hasattr(backend, "detect_all"):
@@ -151,6 +168,7 @@ def build_policy_backend_component(cfg: AppSettings) -> PolicyBackend:
         default_i_am_p1=i_am_p1,
         overrides=None,
         io_backend=None,
+        defense_cfg=getattr(cfg, "defense", None),
     )
 
 

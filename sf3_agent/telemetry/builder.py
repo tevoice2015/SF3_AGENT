@@ -105,6 +105,34 @@ def build_telemetry(
             if value is not None:
                 telemetry[key] = value
 
+    defense_block = extras_mapping.get("defense")
+    if isinstance(defense_block, Mapping):
+        projectile_info = defense_block.get("projectile")
+        if isinstance(projectile_info, Mapping):
+            triggered = projectile_info.get("triggered")
+            telemetry["proj_defense_triggered"] = bool(
+                triggered if triggered is not None else projectile_info.get("action")
+            )
+            key_map = {
+                "action": "proj_defense_action",
+                "chosen": "proj_defense_chosen",
+                "lane": "proj_defense_lane",
+                "mode": "proj_defense_mode",
+                "dx_px": "proj_defense_dx_px",
+                "use_velocity": "proj_defense_use_velocity",
+                "tti_frames": "proj_defense_tti_frames",
+                "taps_used": "proj_defense_taps_used",
+                "corner": "proj_defense_corner",
+                "reason": "proj_defense_reason",
+                "confidence": "proj_defense_confidence",
+                "frame": "proj_defense_frame",
+                "block_hold_ms": "proj_defense_block_hold_ms",
+                "parry_tap_ms": "proj_defense_parry_tap_ms",
+            }
+            for src, dst in key_map.items():
+                if src in projectile_info and projectile_info[src] is not None:
+                    telemetry[dst] = _sanitize(projectile_info[src])
+
     return MappingProxyType(telemetry)
 
 

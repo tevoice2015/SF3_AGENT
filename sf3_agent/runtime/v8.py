@@ -355,6 +355,7 @@ def main():
         default_i_am_p1=(catalog_name != "P2"),
         overrides=overrides,
         io_backend=io_backend,
+        defense_cfg=getattr(settings, "defense", None),
     )
     controller_adapter = policy_backend.get_controller()
     dbg.info(

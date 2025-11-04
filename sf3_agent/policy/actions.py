@@ -289,6 +289,62 @@ CHAINS = {
         tap("DF", 40),
         tap2("F", "MP", 50),
     ],
+    "CHAIN_ST_LP_XX_DP_LP": [
+        tap("LP", 35),
+        tap("F", 30),
+        tap("D", 35),
+        tap2("DF", "LP", 45),
+    ],
+    "CHAIN_CR_HP_XX_QCB_HK": [
+        tap2("D", "HP", 80),
+        tap("D", 40),
+        tap("DB", 40),
+        tap2("B", "HK", 60),
+    ],
+    "CHAIN_ST_MK_XX_HADOUKEN": [
+        tap("MK", 70),
+        tap("D", 40),
+        tap("DF", 40),
+        tap2("F", "HP", 50),
+    ],
+    "CHAIN_ST_MK_XX_QCB_HK": [
+        tap("MK", 70),
+        tap("D", 40),
+        tap("DB", 40),
+        tap2("B", "HK", 60),
+    ],
+    "CHAIN_ST_MK_XX_DP_HP": [
+        tap("MK", 70),
+        tap("F", 35),
+        tap("D", 40),
+        tap2("DF", "HP", 50),
+    ],
+    "CHAIN_ST_MK_XX_QCF_LK": [
+        tap("MK", 70),
+        tap("D", 40),
+        tap("DF", 40),
+        tap2("F", "LK", 50),
+    ],
+    "CHAIN_CR_LK_XX_DP_LP": [
+        tap2("D", "LK", 40),
+        tap("DF", 35),
+        tap2("F", "LP", 45),
+    ],
+    "CHAIN_CR_MK_XX_QCB_HK": [
+        tap2("D", "MK", 60),
+        tap("DB", 40),
+        tap2("B", "HK", 60),
+    ],
+    "CHAIN_CR_MK_XX_DP_HP": [
+        tap2("D", "MK", 60),
+        tap("DF", 40),
+        tap2("F", "HP", 50),
+    ],
+    "CHAIN_CR_MK_XX_QCF_LK": [
+        tap2("D", "MK", 60),
+        tap("DF", 40),
+        tap2("F", "LK", 50),
+    ],
     "CHAIN_CR_LK_LK_XX_SA1": [
         # 1er light (agachado)
         tap2("D", "LK", 35),
@@ -324,6 +380,80 @@ CHAINS = {
         tap("DF", 40),
         tap2("F", "MP", 50),
     ],
+    "CHAIN_ST_MP_XX_QCB_HK": [
+        tap("MP", 50),
+        tap("D", 40),
+        tap("DB", 40),
+        tap2("B", "HK", 60),
+    ],
+    "CHAIN_ST_MP_XX_DP_HP": [
+        tap("MP", 50),
+        tap("F", 35),
+        tap("D", 40),
+        tap2("DF", "HP", 50),
+    ],
+    "CHAIN_ST_MP_XX_QCF_LK": [
+        tap("MP", 50),
+        tap("D", 40),
+        tap("DF", 40),
+        tap2("F", "LK", 50),
+    ],
+    "CHAIN_ST_HP_XX_HADOUKEN": [
+        tap("HP", 60),
+        tap("D", 40),
+        tap("DF", 40),
+        tap2("F", "HP", 50),
+    ],
+    "CHAIN_ST_HP_XX_QCB_HK": [
+        tap("HP", 60),
+        tap("D", 40),
+        tap("DB", 40),
+        tap2("B", "HK", 60),
+    ],
+    "CHAIN_ST_HP_XX_DP_HP": [
+        tap("HP", 60),
+        tap("F", 35),
+        tap("D", 40),
+        tap2("DF", "HP", 50),
+    ],
+    "CHAIN_ST_HP_XX_QCF_LK": [
+        tap("HP", 60),
+        tap("D", 40),
+        tap("DF", 40),
+        tap2("F", "LK", 50),
+    ],
+    "CHAIN_CR_LP_XX_DP_LP": [
+        tap2("D", "LP", 35),
+        tap("DF", 35),
+        tap2("F", "LP", 45),
+    ],
+    "CHAIN_CR_MP_XX_HADOUKEN": [
+        tap2("D", "MP", 55),
+        tap("D", 40),
+        tap("DF", 40),
+        tap2("F", "HP", 50),
+    ],
+    "CHAIN_CR_MP_XX_QCB_HK": [
+        tap2("D", "MP", 55),
+        tap("DB", 40),
+        tap2("B", "HK", 60),
+    ],
+    "CHAIN_CR_MP_XX_DP_HP": [
+        tap2("D", "MP", 55),
+        tap("DF", 40),
+        tap2("F", "HP", 50),
+    ],
+    "CHAIN_CR_MP_XX_QCF_LK": [
+        tap2("D", "MP", 55),
+        tap("DF", 40),
+        tap2("F", "LK", 50),
+    ],
+    "CHAIN_CR_HP_XX_HADOUKEN": [
+        tap2("D", "HP", 70),
+        tap("D", 40),
+        tap("DF", 40),
+        tap2("F", "HP", 50),
+    ],
     "CHAIN_JI_HK_CR_MK_XX_HADOUKEN": [
         tap("UF", 60),
         tap("HK", 70),
@@ -331,6 +461,16 @@ CHAINS = {
         tap("D", 40),
         tap("DF", 40),
         tap2("F", "MP", 50),
+    ],
+    "CHAIN_CR_HP_XX_DP_HP": [
+        tap2("D", "HP", 70),
+        tap("DF", 40),
+        tap2("F", "HP", 50),
+    ],
+    "CHAIN_CR_HP_XX_QCF_LK": [
+        tap2("D", "HP", 70),
+        tap("DF", 40),
+        tap2("F", "LK", 50),
     ],
 }
 

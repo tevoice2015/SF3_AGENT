@@ -70,9 +70,10 @@ class _Cat:
 
     def log(self, *args, **kw):
         """Log con categoría y rate, respeta filtros/envs."""
-        if not self.p._enabled():
+        is_defense = self.name == "defense"
+        if not is_defense and not self.p._enabled():
             return
-        if not self.p._cat_enabled(self.name):
+        if not is_defense and not self.p._cat_enabled(self.name):
             return
         if not self.p.force and self._every_n:
             cur = self.p.frame_index
@@ -141,6 +142,9 @@ class Debug:
         return True
 
     def _emit(self, level: str, cat: Optional[str], *args, **kw):
+        allowed = (cat or "").lower() == "defense"
+        if not allowed:
+            return
         try:
             prefix = ""
             if self.ts:
